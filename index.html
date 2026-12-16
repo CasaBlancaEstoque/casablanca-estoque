@@ -117,7 +117,7 @@ const acoes=r=>{let b='';
   if(r.status=='aguardando_autorizacao')b+=`<button class="s" onclick="autorizar(${r.id})">Autorizar</button> <button class="s" onclick="recusar(${r.id})">Recusar</button> `;
   if(!['retirado','devolvido','cancelado','recusado'].includes(r.status))b+=`<button class="s" onclick="cancelar(${r.id})">Cancelar</button>`;
   if(r.status=='retirado')b+=`<button class="s" onclick="devolver(${r.id})">Devolver</button>`;return b};
-async function novoP(){reload(await rpc('cadastrar_produto',{p_sku:$('#a1').value,p_nome:$('#a2').value,p_marca:$('#a3').value||null,p_modelo:$('#a4').value||null,p_categoria_id:null,p_descricao:null,p_custo:N($('#a5').value)}))}
+async function novoP(){if(!$('#a1').value.trim()||!$('#a2').value.trim()||!(N($('#a5').value)>=0))return toast('Preencha código, nome e custo do produto.',1);reload(await rpc('cadastrar_produto',{p_sku:$('#a1').value,p_nome:$('#a2').value,p_marca:$('#a3').value||null,p_modelo:$('#a4').value||null,p_categoria_id:null,p_descricao:null,p_custo:N($('#a5').value)}))}
 async function ajustar(id){const d=prompt('Quantas unidades somar? (use sinal de menos para tirar)');if(d==null)return;const m=prompt('Motivo do ajuste:');if(m==null)return;reload(await rpc('ajustar_estoque',{p_produto:id,p_delta:parseInt(d),p_motivo:m}))}
 async function custo(id){const v=prompt('Novo custo (R$). Vale só para pedidos futuros:');if(v==null)return;reload(await rpc('alterar_custo',{p_produto:id,p_novo_custo:N(v)}))}
 async function novaCompra(){try{
