@@ -81,7 +81,7 @@ async estoque(){
   const d=A?await q(sb.from('produtos').select('*').order('nome')):await q(sb.from('vw_estoque').select('*').order('nome'));
   const c=[['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome)],['Físico',r=>r.qtd_fisica],['Disp.',r=>r.qtd_disponivel],['Reserv.',r=>r.qtd_reservada],['Comprom.',r=>r.qtd_comprometida],['Trânsito',r=>r.qtd_transito],['Saldo futuro',r=>r.qtd_transito-r.qtd_comprometida]];
   if(A)c.push(['Custo',r=>R(r.custo_atual)],['Preço cheio',r=>R(r.preco_cheio)],['',r=>`<button class="s" onclick="ajustar(${r.id})">Ajustar</button> <button class="s" onclick="custo(${r.id})">Custo</button>`]);
-  main((A?`<details><summary>+ Novo produto</summary><div class="f"><input id="a1" placeholder="Código (SKU)"><input id="a2" placeholder="Nome"><input id="a3" placeholder="Marca"><input id="a4" placeholder="Modelo"><input id="a5" inputmode="decimal" placeholder="Custo (R$)"><button onclick="novoP()">Cadastrar produto</button></div></details>`:'')+T(c,d));
+  main((A?`<details><summary>+ Novo produto</summary><div class="f"><input id="a1" placeholder="Código (deixe em branco para gerar sozinho)"><input id="a2" placeholder="Nome"><input id="a3" placeholder="Marca"><input id="a4" placeholder="Modelo"><input id="a5" inputmode="decimal" placeholder="Custo (R$)"><button onclick="novoP()">Cadastrar produto</button></div></details>`:'')+T(c,d));
 },
 async compras(){
   const d=await q(sb.from('vw_compra_itens').select('*').order('data_compra',{ascending:false}).order('id',{ascending:false}).limit(150));
@@ -117,7 +117,9 @@ const acoes=r=>{let b='';
   if(r.status=='aguardando_autorizacao')b+=`<button class="s" onclick="autorizar(${r.id})">Autorizar</button> <button class="s" onclick="recusar(${r.id})">Recusar</button> `;
   if(!['retirado','devolvido','cancelado','recusado'].includes(r.status))b+=`<button class="s" onclick="cancelar(${r.id})">Cancelar</button>`;
   if(r.status=='retirado')b+=`<button class="s" onclick="devolver(${r.id})">Devolver</button>`;return b};
-async function novoP(){if(!$('#a1').value.trim()||!$('#a2').value.trim()||!(N($('#a5').value)>=0))return toast('Preencha código, nome e custo do produto.',1);reload(await rpc('cadastrar_produto',{p_sku:$('#a1').value,p_nome:$('#a2').value,p_marca:$('#a3').value||null,p_modelo:$('#a4').value||null,p_categoria_id:null,p_descricao:null,p_custo:N($('#a5').value)}))}
+async function novoP(){if(!$('#a2').value.trim()||!(N($('#a5').value)>=0))return toast('Preencha o nome e o custo do produto.',1);
+  try{const id=await q(sb.rpc('cadastrar_produto',{p_sku:$('#a1').value,p_nome:$('#a2').value,p_marca:$('#a3').value||null,p_modelo:$('#a4').value||null,p_categoria_id:null,p_descricao:null,p_custo:N($('#a5').value)}));
+    const r=await q(sb.from('produtos').select('sku').eq('id',id).single());toast('Produto cadastrado com o código '+r.sku+'.');go(tab)}catch(e){toast(e.message,1)}}
 async function ajustar(id){const d=prompt('Quantas unidades somar? (use sinal de menos para tirar)');if(d==null)return;const m=prompt('Motivo do ajuste:');if(m==null)return;reload(await rpc('ajustar_estoque',{p_produto:id,p_delta:parseInt(d),p_motivo:m}))}
 async function custo(id){const v=prompt('Novo custo (R$). Vale só para pedidos futuros:');if(v==null)return;reload(await rpc('alterar_custo',{p_produto:id,p_novo_custo:N(v)}))}
 async function novaCompra(){try{
