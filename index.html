@@ -27,6 +27,10 @@ th{color:var(--mt);font-weight:600}
 summary{font-weight:600;cursor:pointer}
 .f{display:grid;gap:4px;margin-top:8px}
 .m{color:var(--mt);font-size:13px}
+input[type=checkbox]{width:auto;margin-right:8px}
+.lst{display:block;width:100%;text-align:left;margin:3px 0;background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+.r{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
+.it label{font-size:12px;color:var(--mt)}
 #toast{position:fixed;left:12px;right:12px;bottom:14px;padding:12px;border-radius:8px;background:#23683a;color:#fff;display:none;z-index:9}
 #toast.show{display:block}#toast.err{background:#a12b2b}
 </style>
@@ -35,14 +39,15 @@ summary{font-weight:600;cursor:pointer}
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-const sb=supabase.createClient('https://mzaygdtbicjlyywokklq.supabase.co','sb_publishable_4oCs1Tw3iR8x6_gznAGSiQ_BJXWNoce');
+const SU='https://mzaygdtbicjlyywokklq.supabase.co',SK='sb_publishable_4oCs1Tw3iR8x6_gznAGSiQ_BJXWNoce';
+const sb=supabase.createClient(SU,SK);
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const R=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const N=s=>{s=String(s??'').trim();return parseFloat(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s)};
 const D=s=>new Date(s).toLocaleString('pt-BR');
 const ST={aguardando_autorizacao:'Aguardando autorização',aguardando_recebimento:'Aguardando mercadoria',aguardando_retirada:'Aguardando retirada',retirado:'Retirado',devolvido:'Devolvido',cancelado:'Cancelado',recusado:'Recusado'};
-let me,und=[],tab,A,G,F,P,M;
+let me,und=[],tab,A,G,F,P,M,IT={},CAT=[];
 const un=id=>(und.find(u=>u.id==id)||{}).nome||'';
 const main=h=>$('#main').innerHTML=h;
 function toast(m,e){const t=$('#toast');t.textContent=m;t.className='show'+(e?' err':'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',5000)}
@@ -62,12 +67,12 @@ async function start(){
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
   A=me.papel=='admin';G=me.papel=='gestor';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A]].filter(x=>x[2]);
+  M=[['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
   $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
   go('catalogo');
 }
 async function sair(){await sb.auth.signOut();login()}
-async function go(t){tab=t;document.querySelectorAll('nav button').forEach(b=>b.className=b.id=='t_'+t?'on':'');
+async function go(t){tab=t;IT={};CAT=[];document.querySelectorAll('nav button').forEach(b=>b.className=b.id=='t_'+t?'on':'');
   try{await V[t]()}catch(e){toast(e.message,1)}}
 
 /* ---------- telas ---------- */
@@ -78,21 +83,21 @@ async catalogo(){
   main('<input id="bf" placeholder="Buscar por nome ou código"><div id="lst"></div>');draw('');$('#bf').oninput=e=>draw(e.target.value);
 },
 async estoque(){
-  const d=A?await q(sb.from('produtos').select('*').order('nome')):await q(sb.from('vw_estoque').select('*').order('nome'));
+  const d=A?await q(sb.from('produtos').select('*').eq('ativo',true).order('nome')):await q(sb.from('vw_estoque').select('*').order('nome'));
   const c=[['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome)],['Físico',r=>r.qtd_fisica],['Disp.',r=>r.qtd_disponivel],['Reserv.',r=>r.qtd_reservada],['Comprom.',r=>r.qtd_comprometida],['Trânsito',r=>r.qtd_transito],['Saldo futuro',r=>r.qtd_transito-r.qtd_comprometida]];
-  if(A)c.push(['Custo',r=>R(r.custo_atual)],['Preço cheio',r=>R(r.preco_cheio)],['',r=>`<button class="s" onclick="ajustar(${r.id})">Ajustar</button> <button class="s" onclick="custo(${r.id})">Custo</button>`]);
-  main((A?`<details><summary>+ Novo produto</summary><div class="f"><input id="a1" placeholder="Código (deixe em branco para gerar sozinho)"><input id="a2" placeholder="Nome"><input id="a3" placeholder="Marca"><input id="a4" placeholder="Modelo"><input id="a5" inputmode="decimal" placeholder="Custo (R$)"><button onclick="novoP()">Cadastrar produto</button></div></details>`:'')+T(c,d));
+  if(A)c.push(['Custo',r=>R(r.custo_atual)],['Preço cheio',r=>R(r.preco_cheio)],['',r=>`<button class="s" onclick="ajustar(${r.id})">Ajustar</button> <button class="s" onclick="custo(${r.id})">Custo</button> <button class="s" onclick="editar(${r.id})">Editar</button> <button class="s" onclick="excluir(${r.id})">Excluir</button>`]);
+  main('<div id="pn"></div>'+(A?`<details><summary>+ Novo produto</summary><div class="f"><input id="a1" placeholder="Código (deixe em branco para gerar sozinho)"><input id="a2" placeholder="Nome"><input id="a3" placeholder="Marca"><input id="a4" placeholder="Modelo"><input id="a5" inputmode="decimal" placeholder="Custo (R$)"><button onclick="novoP()">Cadastrar produto</button></div></details>`:'')+T(c,d));
 },
 async compras(){
   const d=await q(sb.from('vw_compra_itens').select('*').order('data_compra',{ascending:false}).order('id',{ascending:false}).limit(150));
   const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Fornecedor',r=>esc(r.fornecedor)],['Documento',r=>esc(r.documento)],['Produto',r=>esc(r.nome)],['Comprada',r=>r.qtd_comprada],['Recebida',r=>r.qtd_recebida],['Pendente',r=>r.qtd_pendente],['Já vendida',r=>r.qtd_comprometida],['Saldo livre',r=>r.saldo_futuro],['',r=>r.qtd_pendente>0?`<button class="s" onclick="receber(${r.id},${r.qtd_pendente})">Receber</button>`:'']];
-  main((A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><textarea id="b4" rows="4" placeholder="Um item por linha: CÓDIGO;quantidade;custo unitário&#10;ex.: COL-001;20;500,00"></textarea><button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+T(c,d));
+  main((A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+T(c,d));
 },
 async pedidos(){
   const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(100));
   const c=[['Nº',r=>esc(r.numero)],['Loja',r=>esc(un(r.unidade_id))],['Data',r=>r.data.split('-').reverse().join('/')],['Situação',r=>ST[r.status]],['Valor final',r=>R(r.valor_final)]];
   if(A)c.push(['',r=>acoes(r)]);
-  main('<div id="pn"></div>'+(P?`<details><summary>+ Lançar pedido da loja</summary><div class="f"><select id="c1">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><input id="c2" placeholder="Número do pedido"><input id="c3" type="date" value="${new Date().toISOString().slice(0,10)}"><textarea id="c4" rows="4" placeholder="Um item por linha: CÓDIGO;quantidade;preço unitário&#10;ex.: COL-001;2;1500,00"></textarea><input id="c5" inputmode="decimal" placeholder="Desconto total (R$), se houver"><input id="c6" placeholder="Observações"><button onclick="lancar()">Lançar pedido</button></div></details>`:'')+T(c,d));
+  main('<div id="pn"></div>'+(P?`<details><summary>+ Lançar pedido da loja</summary><div class="f"><select id="c1">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><input id="c2" placeholder="Número do pedido"><input id="c3" type="date" value="${new Date().toISOString().slice(0,10)}">${pick('c4',0)}<input id="c5" inputmode="decimal" placeholder="Desconto total (R$), se houver"><input id="c6" placeholder="Observações"><button onclick="lancar()">Lançar pedido</button></div></details>`:'')+T(c,d));
 },
 async exp(){
   const d=await q(sb.from('pedidos').select('*').eq('status','aguardando_retirada').order('id'));
@@ -105,6 +110,10 @@ async hist(){
   $('#hp').onchange=async e=>{if(!e.target.value)return $('#hl').innerHTML='';
     const d=await q(sb.from('vw_historico_produto').select('*').eq('produto_id',e.target.value).order('criado_em',{ascending:false}).limit(300));
     $('#hl').innerHTML=T([['Data e hora',r=>D(r.criado_em)],['Operação',r=>esc(r.tipo.replace(/_/g,' '))],['Qtd',r=>r.quantidade],['Físico',r=>r.fisico_antes==null?'':r.fisico_antes+' → '+r.fisico_depois],['Disponível',r=>r.disponivel_antes==null?'':r.disponivel_antes+' → '+r.disponivel_depois],['Unidade',r=>esc(r.unidade||'')],['Documento',r=>esc(r.documento||'')],['Usuário',r=>esc(r.usuario||'')],['Obs.',r=>esc(r.observacao||'')]],d)};
+},
+async usr(){
+  const d=await q(sb.from('perfis').select('*').order('nome'));
+  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
 },
 async res(){
   const d=await q(sb.from('vw_resultado_por_loja').select('*').order('unidade_id'));
@@ -123,13 +132,11 @@ async function novoP(){if(!$('#a2').value.trim()||!(N($('#a5').value)>=0))return
 async function ajustar(id){const d=prompt('Quantas unidades somar? (use sinal de menos para tirar)');if(d==null)return;const m=prompt('Motivo do ajuste:');if(m==null)return;reload(await rpc('ajustar_estoque',{p_produto:id,p_delta:parseInt(d),p_motivo:m}))}
 async function custo(id){const v=prompt('Novo custo (R$). Vale só para pedidos futuros:');if(v==null)return;reload(await rpc('alterar_custo',{p_produto:id,p_novo_custo:N(v)}))}
 async function novaCompra(){try{
-  const ps=await q(sb.from('produtos').select('id,sku'));
-  const it=linhas($('#b4').value).map(([s,n,c])=>{const p=ps.find(x=>x.sku.toLowerCase()==s.toLowerCase());if(!p)throw Error('Código não encontrado: '+s);return{produto_id:p.id,quantidade:parseInt(n),custo:N(c)}});
+  const it=(IT.b4||[]).map(x=>({produto_id:x.id,quantidade:x.qtd,custo:x.val}));if(!it.length)throw Error('Adicione pelo menos um produto.');
   reload(await rpc('registrar_compra',{p_fornecedor:$('#b1').value,p_documento:$('#b2').value,p_data:$('#b3').value,p_previsao:null,p_itens:it}))}catch(e){toast(e.message,1)}}
 async function receber(id,pend){const n=prompt(`Quantas unidades chegaram? (pendente: ${pend})`);if(n==null)return;reload(await rpc('registrar_recebimento',{p_compra_item:id,p_qtd:parseInt(n),p_chave:crypto.randomUUID(),p_documento:null,p_obs:null}))}
 async function lancar(){try{
-  const cat=await q(sb.from('vw_catalogo').select('id,sku'));
-  const it=linhas($('#c4').value).map(([s,n,p])=>{const x=cat.find(c=>c.sku.toLowerCase()==s.toLowerCase());if(!x)throw Error('Código não encontrado: '+s);return{produto_id:x.id,quantidade:parseInt(n),preco_unitario:N(p)}});
+  const it=(IT.c4||[]).map(x=>({produto_id:x.id,quantidade:x.qtd,preco_unitario:x.val}));if(!it.length)throw Error('Adicione pelo menos um produto.');
   reload(await rpc('registrar_pedido',{p_numero:$('#c2').value,p_unidade:+$('#c1').value,p_data:$('#c3').value,p_itens:it,p_desconto:N($('#c5').value)||0,p_obs:$('#c6').value||null,p_imagem_ref:null}))}catch(e){toast(e.message,1)}}
 async function autorizar(pid){try{
   const it=(await q(sb.from('vw_pedido_itens').select('*').eq('pedido_id',pid))).filter(x=>x.qtd_pendente>0);
@@ -143,6 +150,37 @@ async function devolver(id){try{const m=prompt('Motivo da devolução (todas as 
   const it=(await q(sb.from('vw_pedido_itens').select('*').eq('pedido_id',id))).map(i=>({pedido_item_id:i.id,quantidade:i.qtd_retirada-i.qtd_devolvida,condicao:'revenda'})).filter(i=>i.quantidade>0);
   reload(await rpc('registrar_devolucao',{p_pedido:id,p_itens:it,p_motivo:m}))}catch(e){toast(e.message,1)}}
 async function retirar(id){const f=$('#fr'+id).value;if(!f.trim())return toast('Informe o nome do freteiro.',1);reload(await rpc('registrar_retirada',{p_pedido:id,p_freteiro:f,p_data_hora:new Date().toISOString()}))}
+
+/* ---------- busca de produtos nas listas ---------- */
+async function getCat(){if(!CAT.length)CAT=await q(A?sb.from('produtos').select('id,sku,nome,marca,modelo,custo_atual,preco_cheio').eq('ativo',true).order('nome'):sb.from('vw_catalogo').select('id,sku,nome,marca,modelo,preco_cheio').order('nome'));return CAT}
+const pick=(k,c)=>`<input id="${k}s" placeholder="Buscar produto (nome ou código) e tocar para adicionar" oninput="busca('${k}',${c})" autocomplete="off"><div id="${k}r"></div><div id="${k}l"></div>`;
+async function busca(k,c){const t=$('#'+k+'s').value.toLowerCase().trim();
+  $('#'+k+'r').innerHTML=t?(await getCat()).filter(p=>(p.sku+p.nome+(p.modelo||'')+(p.marca||'')).toLowerCase().includes(t)).slice(0,6).map(p=>`<button class="s lst" onclick="add('${k}',${p.id},${c})">${esc(p.nome+' '+(p.modelo||''))} · ${esc(p.sku)}</button>`).join(''):''}
+async function add(k,id,c){const p=(await getCat()).find(x=>x.id==id);IT[k]=IT[k]||[];const e=IT[k].find(x=>x.id==id);
+  if(e)e.qtd++;else IT[k].push({id,sku:p.sku,nome:p.nome,qtd:1,val:c?p.custo_atual:p.preco_cheio});
+  $('#'+k+'s').value='';$('#'+k+'r').innerHTML='';lista(k)}
+function lista(k){$('#'+k+'l').innerHTML=IT[k].map((x,i)=>`<div class="card it"><b>${esc(x.nome)}</b> <span class="m">${esc(x.sku)}</span><div class="r"><label>Qtd<input type="number" min="1" value="${x.qtd}" onchange="IT['${k}'][${i}].qtd=+this.value"></label><label>${k=='b4'?'Custo':'Preço'} (R$)<input inputmode="decimal" value="${String(x.val).replace('.',',')}" onchange="IT['${k}'][${i}].val=N(this.value)"></label><button class="s" onclick="IT['${k}'].splice(${i},1);lista('${k}')">Tirar</button></div></div>`).join('')}
+
+/* ---------- editar / excluir produto ---------- */
+async function editar(id){const p=(await q(sb.from('produtos').select('*').eq('id',id))).pop();
+  $('#pn').innerHTML=`<div class="card"><b>Editar produto ${esc(p.sku)}</b><input id="e1" value="${esc(p.nome)}" placeholder="Nome"><input id="e2" value="${esc(p.marca||'')}" placeholder="Marca"><input id="e3" value="${esc(p.modelo||'')}" placeholder="Modelo"><input id="e4" value="${esc(p.descricao||'')}" placeholder="Descrição"><button onclick="salvarP(${id},${p.categoria_id})">Salvar</button></div>`;scrollTo(0,0)}
+async function salvarP(id,cat){if(!$('#e1').value.trim())return toast('O nome não pode ficar em branco.',1);
+  reload(await rpc('atualizar_produto',{p_id:id,p_nome:$('#e1').value,p_marca:$('#e2').value||null,p_modelo:$('#e3').value||null,p_categoria_id:cat,p_descricao:$('#e4').value||null,p_ativo:true}))}
+async function excluir(id){if(!confirm('Excluir este produto? Ele some das listas, mas o histórico fica guardado.'))return;reload(await rpc('excluir_produto',{p_produto:id}))}
+
+/* ---------- usuários ---------- */
+function tipoU(){const g=$('#u4').value=='gestor';$('#u5').style.display=g?'none':'';$('#u6').style.display=g?'':'none'}
+async function novoU(){try{
+  const tipo=$('#u4').value,nome=$('#u1').value.trim(),em=$('#u2').value.trim(),pw=$('#u3').value;
+  if(!nome||!em||pw.length<6)return toast('Preencha nome, e-mail e uma senha de pelo menos 6 caracteres.',1);
+  const tmp=supabase.createClient(SU,SK,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+  const{data,error}=await tmp.auth.signUp({email:em,password:pw});if(error)throw error;
+  if(!data.user||(data.user.identities&&!data.user.identities.length))throw Error('Este e-mail já está cadastrado.');
+  if(await rpc('definir_perfil',{p_user:data.user.id,p_nome:nome,p_papel:tipo,p_unidade:tipo=='loja'?+$('#u5').value:null,p_ver_fisico:tipo=='gestor'&&$('#u7').checked,p_lancar:tipo=='gestor'&&$('#u8').checked,p_ativo:true}))go('usr')}catch(e){toast(e.message,1)}}
+async function editU(id){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();
+  $('#pn').innerHTML=`<div class="card"><b>Editar ${esc(p.nome)}</b><input id="v1" value="${esc(p.nome)}"><select id="v2"><option value="loja"${p.papel=='loja'?' selected':''}>Loja</option><option value="gestor"${p.papel=='gestor'?' selected':''}>Gestor</option>${p.papel=='admin'?'<option value="admin" selected>Administrador</option>':''}</select><select id="v3">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}"${u.id==p.unidade_id?' selected':''}>${esc(u.nome)}</option>`).join('')}</select><label><input type="checkbox" id="v4"${p.ver_estoque_fisico?' checked':''}>Pode ver estoque físico (gestor)</label><br><label><input type="checkbox" id="v5"${p.lancar_pedidos?' checked':''}>Pode lançar pedidos (gestor)</label><button onclick="salvarU('${id}',${p.ativo})">Salvar</button></div>`;scrollTo(0,0)}
+async function salvarU(id,ativo){const t=$('#v2').value;reload(await rpc('definir_perfil',{p_user:id,p_nome:$('#v1').value,p_papel:t,p_unidade:t=='loja'?+$('#v3').value:null,p_ver_fisico:t!='loja'&&$('#v4').checked,p_lancar:t!='loja'&&$('#v5').checked,p_ativo:ativo}))}
+async function ativarU(id,a){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();reload(await rpc('definir_perfil',{p_user:id,p_nome:p.nome,p_papel:p.papel,p_unidade:p.unidade_id,p_ver_fisico:p.ver_estoque_fisico,p_lancar:p.lancar_pedidos,p_ativo:a}))}
 
 start();
 </script>
