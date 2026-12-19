@@ -90,8 +90,8 @@ async catalogo(){
 },
 async estoque(){
   const d=A?await q(sb.from('produtos').select('*').eq('ativo',true).order('nome')):await q(sb.from('vw_estoque').select('*').order('nome'));
-  const c=[['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome)],['Físico',r=>r.qtd_fisica],['Disp.',r=>r.qtd_disponivel],['Reserv.',r=>r.qtd_reservada],['Comprom.',r=>r.qtd_comprometida],['Trânsito',r=>r.qtd_transito],['Saldo futuro',r=>r.qtd_transito-r.qtd_comprometida]];
-  if(A)c.push(['Custo',r=>R(r.custo_atual)],['Preço cheio',r=>R(r.preco_cheio)],['',r=>`<button class="s" onclick="ajustar(${r.id})">Ajustar</button> <button class="s" onclick="custo(${r.id})">Custo</button> <button class="s" onclick="editar(${r.id})">Editar</button> <button class="s" onclick="excluir(${r.id})">Excluir</button>`]);
+  const c=[['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome)],['Físico',r=>r.qtd_fisica],['Disp.',r=>r.qtd_disponivel],['Reserv.',r=>r.qtd_reservada],['Avariado',r=>r.qtd_avariada||0],['Comprom.',r=>r.qtd_comprometida],['Trânsito',r=>r.qtd_transito],['Saldo futuro',r=>r.qtd_transito-r.qtd_comprometida]];
+  if(A)c.push(['Custo',r=>R(r.custo_atual)],['Preço cheio',r=>R(r.preco_cheio)],['',r=>`<button class="s" onclick="ajustar(${r.id})">Ajustar</button> <button class="s" onclick="custo(${r.id})">Custo</button> <button class="s" onclick="editar(${r.id})">Editar</button> <button class="s" onclick="excluir(${r.id})">Excluir</button> <button class="s" onclick="avaria(${r.id})">Avaria</button>${r.qtd_avariada>0?` <button class="s" onclick="resolverAv(${r.id})">Resolver avaria</button>`:''}`]);
   main('<div id="pn"></div>'+(A?`<details><summary>+ Novo produto</summary><div class="f"><input id="a1" placeholder="Código (deixe em branco para gerar sozinho)"><input id="a2" placeholder="Nome"><input id="a3" placeholder="Marca"><input id="a4" placeholder="Modelo"><input id="a5" inputmode="decimal" placeholder="Custo (R$)"><button onclick="novoP()">Cadastrar produto</button></div></details>`:'')+box(c,d,r=>[r.sku,r.nome,r.marca,r.modelo].join(' '),'Buscar produto por nome ou código'));
 },
 async compras(){
@@ -108,7 +108,7 @@ async pedidos(){
 async exp(){
   const d=await q(sb.from('pedidos').select('*').eq('status','aguardando_retirada').order('id'));
   const it=d.length?await q(sb.from('vw_pedido_itens').select('*').in('pedido_id',d.map(x=>x.id))):[];
-  const draw=t=>$('#lst').innerHTML=d.filter(p=>!t||(p.numero+' '+un(p.unidade_id)+' '+it.filter(i=>i.pedido_id==p.id).map(i=>i.nome+' '+i.sku).join(' ')).toLowerCase().includes(t)).map(p=>`<div class="card"><b>Pedido ${esc(p.numero)}</b> · ${esc(un(p.unidade_id))}<br>${it.filter(i=>i.pedido_id==p.id).filter(i=>i.quantidade>(i.qtd_loja||0)).map(i=>`${i.quantidade-(i.qtd_loja||0)}× ${esc(i.nome)}${i.qtd_loja?' (+'+i.qtd_loja+' saiu da loja)':''}`).join('<br>')}<input id="fr${p.id}" placeholder="Nome do freteiro"><button onclick="retirar(${p.id})">Confirmar retirada</button></div>`).join('')||'<p class="m">Nenhum pedido encontrado.</p>';
+  const draw=t=>$('#lst').innerHTML=d.filter(p=>!t||(p.numero+' '+un(p.unidade_id)+' '+it.filter(i=>i.pedido_id==p.id).map(i=>i.nome+' '+i.sku).join(' ')).toLowerCase().includes(t)).map(p=>`<div class="card"><b>Pedido ${esc(p.numero)}</b> · ${esc(un(p.unidade_id))}<br>${it.filter(i=>i.pedido_id==p.id).filter(i=>i.quantidade>(i.qtd_loja||0)).map(i=>`${i.quantidade-(i.qtd_loja||0)}× ${esc(i.nome)}${i.qtd_loja?' (+'+i.qtd_loja+' saiu da loja)':''} <button class="s" onclick="avariaPed(${i.produto_id},${i.id})">Avaria</button>`).join('<br>')}<input id="fr${p.id}" placeholder="Nome do freteiro"><button onclick="retirar(${p.id})">Confirmar retirada</button></div>`).join('')||'<p class="m">Nenhum pedido encontrado.</p>';
   main('<input id="xs" placeholder="Buscar por número do pedido, loja ou produto" autocomplete="off"><div id="lst"></div>');draw('');$('#xs').oninput=e=>draw(e.target.value.toLowerCase().trim());
 },
 async hist(){
@@ -199,6 +199,11 @@ async function salvarU(id,ativo){const t=$('#v2').value;reload(await rpc('defini
 async function ativarU(id,a){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();reload(await rpc('definir_perfil',{p_user:id,p_nome:p.nome,p_papel:p.papel,p_unidade:p.unidade_id,p_ver_fisico:p.ver_estoque_fisico,p_lancar:p.lancar_pedidos,p_ativo:a}))}
 
 async function saiuLoja(id){reload(await rpc('marcar_saida_loja',{p_pedido_item:id,p_qtd:+$('#l'+id).value}))}
+
+/* ---------- avarias ---------- */
+async function avaria(id){const n=prompt('Quantas unidades estão avariadas?');if(n==null)return;const m=prompt('Descreva a avaria (motivo):');if(m==null)return;reload(await rpc('registrar_avaria',{p_produto:id,p_qtd:parseInt(n),p_motivo:m,p_pedido_item:null}))}
+async function avariaPed(prod,item){const n=prompt('Quantas unidades deste item estão avariadas?','1');if(n==null)return;const m=prompt('Descreva a avaria (motivo):');if(m==null)return;reload(await rpc('registrar_avaria',{p_produto:prod,p_qtd:parseInt(n),p_motivo:m,p_pedido_item:item}))}
+async function resolverAv(id){const a=prompt('Digite 1 para RECUPERAR (volta para o disponível) ou 2 para BAIXAR (descarte ou devolução ao fornecedor):');if(a!='1'&&a!='2')return;const n=prompt('Quantas unidades?');if(n==null)return;const m=prompt(a=='2'?'Motivo da baixa:':'Observação (opcional):')||'';reload(await rpc('resolver_avaria',{p_produto:id,p_qtd:parseInt(n),p_acao:a=='1'?'recuperar':'baixar',p_motivo:m}))}
 
 start();
 </script>
