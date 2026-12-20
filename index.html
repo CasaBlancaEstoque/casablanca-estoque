@@ -31,6 +31,9 @@ input[type=checkbox]{width:auto;margin-right:8px}
 .lst{display:block;width:100%;text-align:left;margin:3px 0;background:var(--card);color:var(--fg);border:1px solid var(--ln)}
 .r{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
 .it label{font-size:12px;color:var(--mt)}
+.sug{max-height:260px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--ln);border-radius:8px;margin:4px 0}
+.tot{padding:10px 12px;margin:0 0 8px;border:1px dashed var(--ln);border-radius:8px}
+.sug:empty,.tot:empty{display:none}
 .r3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .r3 label{font-size:12px;color:var(--mt)}
 #toast{position:fixed;left:12px;right:12px;bottom:14px;padding:12px;border-radius:8px;background:#23683a;color:#fff;display:none;z-index:9}
@@ -106,7 +109,7 @@ async pedidos(){
   const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(1000));
   const c=[['Nº',r=>esc(r.numero)],['Loja',r=>esc(un(r.unidade_id))],['Data',r=>r.data.split('-').reverse().join('/')],['Situação',r=>ST[r.status]],['Valor final',r=>R(r.valor_final)]];
   if(A)c.push(['',r=>acoes(r)]);
-  main('<div id="pn"></div>'+(P?`<details><summary>+ Lançar pedido da loja</summary><div class="f"><select id="c1">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><input id="c2" placeholder="Número do pedido"><input id="c3" type="date" value="${new Date().toISOString().slice(0,10)}">${pick('c4',0)}<input id="c5" inputmode="decimal" placeholder="Desconto total (R$), se houver"><input id="c6" placeholder="Observações"><button onclick="lancar()">Lançar pedido</button></div></details>`:'')+box(c,d,r=>[r.numero,un(r.unidade_id),ST[r.status],r.data,r.observacoes].join(' '),'Buscar pedido por número, loja ou situação'));
+  main('<div id="pn"></div>'+(P?`<details><summary>+ Lançar pedido da loja</summary><div class="f"><select id="c1">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><input id="c2" placeholder="Número do pedido"><input id="c3" type="date" value="${new Date().toISOString().slice(0,10)}">${pick('c4',0)}<input id="c5" inputmode="decimal" placeholder="Desconto total (R$), se houver" oninput="totais('c4')"><input id="c6" placeholder="Observações"><button onclick="lancar()">Lançar pedido</button></div></details>`:'')+box(c,d,r=>[r.numero,un(r.unidade_id),ST[r.status],r.data,r.observacoes].join(' '),'Buscar pedido por número, loja ou situação'));
 },
 async exp(){
   const d=await q(sb.from('pedidos').select('*').eq('status','aguardando_retirada').order('id'));
@@ -171,14 +174,15 @@ async function devolver(id){try{const m=prompt('Motivo da devolução (todas as 
 async function retirar(id){const f=$('#fr'+id).value;if(!f.trim())return toast('Informe o nome do freteiro.',1);reload(await rpc('registrar_retirada',{p_pedido:id,p_freteiro:f,p_data_hora:new Date().toISOString()}))}
 
 /* ---------- busca de produtos nas listas ---------- */
-async function getCat(){if(!CAT.length)CAT=await q(A?sb.from('produtos').select('id,sku,nome,marca,modelo,custo_atual,preco_cheio').eq('ativo',true).order('nome'):sb.from('vw_catalogo').select('id,sku,nome,marca,modelo,preco_cheio').order('nome'));return CAT}
-const pick=(k,c)=>`<input id="${k}s" placeholder="Buscar produto (nome ou código) e tocar para adicionar" oninput="busca('${k}',${c})" autocomplete="off"><div id="${k}r"></div><div id="${k}l"></div>`;
+async function getCat(){if(!CAT.length)CAT=await q(A?sb.from('produtos').select('id,sku,nome,marca,modelo,custo_atual,preco_cheio,qtd_disponivel').eq('ativo',true).order('nome'):sb.from('vw_catalogo').select('id,sku,nome,marca,modelo,preco_cheio,qtd_disponivel').order('nome'));return CAT}
+const pick=(k,c)=>`<input id="${k}s" placeholder="Buscar produto (nome ou código) e tocar para adicionar" oninput="busca('${k}',${c})" autocomplete="off"><div id="${k}r" class="sug"></div><div id="${k}l"></div><div id="${k}t" class="tot"></div>`;
 async function busca(k,c){const t=$('#'+k+'s').value.toLowerCase().trim();
-  $('#'+k+'r').innerHTML=t?(await getCat()).filter(p=>(p.sku+p.nome+(p.modelo||'')+(p.marca||'')).toLowerCase().includes(t)).slice(0,6).map(p=>`<button class="s lst" onclick="add('${k}',${p.id},${c})">${esc(p.nome+' '+(p.modelo||''))} · ${esc(p.sku)}</button>`).join(''):''}
+  const r=t?(await getCat()).filter(p=>(p.sku+p.nome+(p.modelo||'')+(p.marca||'')).toLowerCase().includes(t)):[];
+  $('#'+k+'r').innerHTML=(r.length>5?`<p class="m" style="margin:6px 8px">${r.length} produtos encontrados. Role a lista para ver todos.</p>`:'')+r.slice(0,80).map(p=>`<button class="s lst" onclick="add('${k}',${p.id},${c})">${esc([p.nome,p.modelo,p.marca].filter(Boolean).join(' · '))}<br><span class="m">${esc(p.sku)}${c?'':' · '+R(p.preco_cheio)+' · disp. '+p.qtd_disponivel}</span></button>`).join('')}
 async function add(k,id,c){const p=(await getCat()).find(x=>x.id==id);IT[k]=IT[k]||[];const e=IT[k].find(x=>x.id==id);
   if(e)e.qtd++;else IT[k].push({id,sku:p.sku,nome:p.nome,qtd:1,val:c?p.custo_atual:p.preco_cheio});
   $('#'+k+'s').value='';$('#'+k+'r').innerHTML='';lista(k)}
-function lista(k){$('#'+k+'l').innerHTML=IT[k].map((x,i)=>`<div class="card it"><b>${esc(x.nome)}</b> <span class="m">${esc(x.sku)}</span><div class="r"><label>Qtd<input type="number" min="1" value="${x.qtd}" onchange="IT['${k}'][${i}].qtd=+this.value"></label><label>${k=='b4'?'Custo':'Preço'} (R$)<input inputmode="decimal" value="${String(x.val).replace('.',',')}" onchange="IT['${k}'][${i}].val=N(this.value)"></label><button class="s" onclick="IT['${k}'].splice(${i},1);lista('${k}')">Tirar</button></div>${k=='c4'&&A?`<label><input type="checkbox" ${x.loja?'checked':''} onchange="IT['c4'][${i}].loja=this.checked">Saiu da loja (sem baixa no estoque)</label>`:''}</div>`).join('')}
+function lista(k){setTimeout(()=>totais(k));$('#'+k+'l').innerHTML=IT[k].map((x,i)=>`<div class="card it"><b>${esc(x.nome)}</b> <span class="m">${esc(x.sku)}</span><div class="r"><label>Qtd<input type="number" min="1" value="${x.qtd}" oninput="IT['${k}'][${i}].qtd=+this.value;totais('${k}')"></label><label>${k=='b4'?'Custo':'Preço'} (R$)<input inputmode="decimal" value="${String(x.val).replace('.',',')}" oninput="IT['${k}'][${i}].val=N(this.value)||0;totais('${k}')"></label><button class="s" onclick="IT['${k}'].splice(${i},1);lista('${k}')">Tirar</button></div>${k=='c4'&&A?`<label><input type="checkbox" ${x.loja?'checked':''} onchange="IT['c4'][${i}].loja=this.checked">Saiu da loja (sem baixa no estoque)</label>`:''}</div>`).join('')}
 
 /* ---------- editar / excluir produto ---------- */
 async function editar(id){const p=(await q(sb.from('produtos').select('*').eq('id',id))).pop();
@@ -209,6 +213,11 @@ async function avariaPed(prod,item){const n=prompt('Quantas unidades deste item 
 async function resolverAv(id){const a=prompt('Digite 1 para RECUPERAR (volta para o disponível) ou 2 para BAIXAR (descarte ou devolução ao fornecedor):');if(a!='1'&&a!='2')return;const n=prompt('Quantas unidades?');if(n==null)return;const m=prompt(a=='2'?'Motivo da baixa:':'Observação (opcional):')||'';reload(await rpc('resolver_avaria',{p_produto:id,p_qtd:parseInt(n),p_acao:a=='1'?'recuperar':'baixar',p_motivo:m}))}
 
 async function pagto(id){const a=prompt('Forma de pagamento:\n1 = À vista\n2 = Cartão da fábrica\n3 = Cartão Blu\n4 = Boleto\n5 = Cheque');if(a==null)return;const k=['a_vista','cartao_fabrica','cartao_blu','boleto','cheque'][+a-1];if(!k)return toast('Digite um número de 1 a 5.',1);const o=prompt('Detalhes (parcelas, vencimentos, nº do cheque). Pode deixar em branco:')||null;reload(await rpc('atualizar_pagamento_compra',{p_compra:id,p_forma:k,p_obs:o}))}
+
+function totais(k){const el=$('#'+k+'t');if(!el)return;const l=IT[k]||[];if(!l.length){el.innerHTML='';return}
+  const b=l.reduce((n,x)=>n+x.qtd*x.val,0);
+  if(k=='c4'){const d=N($('#c5')?$('#c5').value:'')||0;el.innerHTML=`Total dos itens: <b>${R(b)}</b>`+(d>0?` · Desconto: ${R(d)} (${b?(100*d/b).toFixed(1):0}%) · Valor final: <b>${R(Math.max(b-d,0))}</b>`:'')}
+  else el.innerHTML=`Total da compra: <b>${R(b)}</b>`}
 
 start();
 </script>
