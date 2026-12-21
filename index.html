@@ -50,6 +50,8 @@ input[type=date],input[type=month]{-webkit-appearance:none;appearance:none;min-w
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script>
 const SU='https://mzaygdtbicjlyywokklq.supabase.co',SK='sb_publishable_4oCs1Tw3iR8x6_gznAGSiQ_BJXWNoce';
 const sb=supabase.createClient(SU,SK);
@@ -70,8 +72,8 @@ const FPL={a_vista:'À vista',cartao_fabrica:'Cartão da fábrica',cartao_blu:'C
 const opFP=()=>Object.entries(FPL).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
 const selFP=()=>`<select class="bf"><option value="">Todas as formas de pagamento</option>${opFP()}</select>`;
 let LST=null;
-const box=(c,d,f,ph)=>{LST={c,d,f};return `<input class="bf" placeholder="${ph}" autocomplete="off"><div id="lst">${T(c,d)}</div>`};
-document.addEventListener('input',e=>{if(!e.target.classList||!e.target.classList.contains('bf')||!LST)return;const t=(document.querySelector('input.bf')||{value:''}).value.toLowerCase().trim(),sl=(document.querySelector('select.bf')||{value:''}).value;$('#lst').innerHTML=T(LST.c,LST.d.filter(r=>(!t||LST.f(r).toLowerCase().includes(t))&&(!sl||r.forma_pagamento==sl)))});
+const box=(c,d,f,ph,rd)=>{LST={c,d,f,rd};return `<input class="bf" placeholder="${ph}" autocomplete="off"><div id="lst">${rd?rd(d,false):T(c,d)}</div>`};
+document.addEventListener('input',e=>{if(!e.target.classList||!e.target.classList.contains('bf')||!LST)return;const t=(document.querySelector('input.bf')||{value:''}).value.toLowerCase().trim(),sl=(document.querySelector('select.bf')||{value:''}).value;const fl=LST.d.filter(r=>(!t||LST.f(r).toLowerCase().includes(t))&&(!sl||r.forma_pagamento==sl));$('#lst').innerHTML=LST.rd?LST.rd(fl,!!(t||sl)):T(LST.c,fl)});
 const T=(c,r)=>`<div class="w"><table><tr>${c.map(x=>`<th>${x[0]}</th>`).join('')}</tr>${r.map(y=>`<tr>${c.map(x=>`<td>${x[1](y)}</td>`).join('')}</tr>`).join('')||'<tr><td>Nada por aqui ainda.</td></tr>'}</table></div>`;
 const linhas=t=>t.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>l.split(';').map(x=>x.trim()));
 
@@ -120,11 +122,12 @@ async dash(){
   const draw=()=>{const mes=$('#dm').value||mes0,vm=v.filter(x=>x.data.startsWith(mes));
     const fat=sum(vm,x=>x.receita_liquida),lb=sum(vm,x=>x.lucro_bruto),npd=new Set(vm.map(x=>x.pedido_id)).size;
     const mm=mt.find(m=>m.mes.startsWith(mes))||{meta_faturamento:0,despesas:0},meta=+mm.meta_faturamento,desp=+mm.despesas,ll=lb-desp,pc=meta?100*fat/meta:0;
-    let proj='';if(mes==mes0){const d=hoje.getDate(),td=new Date(+mes.slice(0,4),+mes.slice(5,7),0).getDate();proj=K('Projeção de fechamento',R(fat/d*td),`ritmo de ${d} de ${td} dias`)}
-    $('#dx').innerHTML=`<div class="kpis">`+K('Faturamento do mês',R(fat),`${npd} pedidos · ticket médio ${R(npd?fat/npd:0)}`)+K('Lucro bruto',R(lb),`margem bruta ${fat?(100*lb/fat).toFixed(1):0}%`)+K('Despesas do mês',R(desp),desp?'informadas manualmente':'informe abaixo')+K('Lucro líquido',R(ll),'lucro bruto − despesas',ll<0?'neg':'')+K('Estoque físico (custo)',R(vEst),`avariado: ${R(vAv)}`)+K('Em trânsito (custo)',R(vTr),`${Object.keys(trn).length} fornecedor(es)`)+K('Pedidos em andamento',pd.length,'aguardando autorização, mercadoria ou retirada')+proj
+    const hj=hoje.getFullYear()+'-'+String(hoje.getMonth()+1).padStart(2,'0')+'-'+String(hoje.getDate()).padStart(2,'0'),vh=v.filter(x=>x.data==hj),fh=sum(vh,x=>x.receita_liquida),nh=new Set(vh.map(x=>x.pedido_id)).size;let proj='';if(mes==mes0){const d=hoje.getDate(),td=new Date(+mes.slice(0,4),+mes.slice(5,7),0).getDate();proj=K('Projeção de fechamento',R(fat/d*td),`ritmo de ${d} de ${td} dias`)}
+    $('#dx').innerHTML=`<div class="kpis">`+K('Faturamento de hoje',R(fh),`${nh} pedido(s) · ${hj.split('-').reverse().join('/')}`)+K('Faturamento do mês',R(fat),`${npd} pedidos · ticket médio ${R(npd?fat/npd:0)}`)+K('Lucro bruto',R(lb),`margem bruta ${fat?(100*lb/fat).toFixed(1):0}%`)+K('Despesas do mês',R(desp),desp?'informadas manualmente':'informe abaixo')+K('Lucro líquido',R(ll),'lucro bruto − despesas',ll<0?'neg':'')+K('Estoque físico (custo)',R(vEst),`avariado: ${R(vAv)}`)+K('Em trânsito (custo)',R(vTr),`${Object.keys(trn).length} fornecedor(es)`)+K('Pedidos em andamento',pd.length,'aguardando autorização, mercadoria ou retirada')+proj
       +`<div class="kpi" style="grid-column:1/-1"><span>Cumprimento da meta mensal</span><b>${meta?pc.toFixed(1)+'%':'Meta não informada'}</b><div class="bar"><i style="width:${Math.min(pc,100)}%"></i></div><small>Meta ${R(meta)} · faltam ${R(Math.max(meta-fat,0))}</small></div></div>`
       +`<details><summary>Meta e despesas do mês</summary><div class="f"><input id="dmeta" inputmode="decimal" placeholder="Meta de faturamento (R$)" value="${meta?String(meta).replace('.',','):''}"><input id="ddesp" inputmode="decimal" placeholder="Despesas operacionais do mês (R$)" value="${desp?String(desp).replace('.',','):''}"><button onclick="salvarMeta()">Salvar</button></div></details>`
-      +CC('loja','Faturamento por loja')+CC('mes','Últimos 6 meses: faturamento, lucro bruto e meta')+CC('forn','Faturamento por fornecedor')+CC('trn','Custo em trânsito por fornecedor')+CC('top','Produtos que mais faturam')+CC('sit','Pedidos em andamento')+CC('pg','Compras do mês por forma de pagamento');
+      +CC('dia','Faturamento por dia do mês')+CC('loja','Faturamento por loja')+CC('mes','Últimos 6 meses: faturamento, lucro bruto e meta')+CC('forn','Faturamento por fornecedor')+CC('trn','Custo em trânsito por fornecedor')+CC('top','Produtos que mais faturam')+CC('sit','Pedidos em andamento')+CC('pg','Compras do mês por forma de pagamento');
+    const nd=new Date(+mes.slice(0,4),+mes.slice(5,7),0).getDate(),dd=Array.from({length:nd},(_,i)=>i+1);chart('dia','bar',dd.map(String),[{label:'Faturamento',data:dd.map(n=>sum(vm.filter(x=>+x.data.slice(8,10)==n),y=>y.receita_liquida))}]);
     const L=grp(vm,x=>x.unidade,x=>x.receita_liquida);chart('loja','bar',L.map(e=>e[0]),[{label:'Faturamento',data:L.map(e=>e[1])}]);
     const [yy,mo]=mes.split('-').map(Number),ms=[];for(let i=5;i>=0;i--){const d=new Date(yy,mo-1-i,1);ms.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}
     chart('mes','line',ms.map(m=>m.slice(5)+'/'+m.slice(0,4)),[{label:'Faturamento',data:ms.map(m=>sum(v.filter(x=>x.data.startsWith(m)),x=>x.receita_liquida)),tension:.3},{label:'Lucro bruto',data:ms.map(m=>sum(v.filter(x=>x.data.startsWith(m)),x=>x.lucro_bruto)),tension:.3},{label:'Meta',data:ms.map(m=>+((mt.find(z=>z.mes.startsWith(m))||{}).meta_faturamento||0)),borderDash:[6,4],pointRadius:0}]);
@@ -138,9 +141,17 @@ async dash(){
   $('#dm').oninput=draw;draw();
 },
 async catalogo(){
-  const d=await q(sb.from('vw_catalogo').select('*').order('nome'));
-  const draw=f=>$('#lst').innerHTML=T([['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome+(r.modelo?' '+r.modelo:''))],['Preço cheio',r=>R(r.preco_cheio)],['Disponível',r=>`<b>${r.qtd_disponivel}</b>`]],d.filter(r=>(r.sku+r.nome+(r.modelo||'')+(r.marca||'')).toLowerCase().includes(f.toLowerCase())));
-  main('<input id="bf" placeholder="Buscar por nome ou código"><div id="lst"></div>');draw('');$('#bf').oninput=e=>draw(e.target.value);
+  const d=await allRows(()=>sb.from('vw_catalogo').select('*').order('nome').order('id')),AG=A||G;
+  FPM={};
+  if(AG){const ci=await allRows(()=>sb.from('vw_compra_itens').select('compra_id,data_compra,fornecedor,produto_id').order('id'));
+    ci.sort((a,b)=>(a.data_compra+'|'+String(a.compra_id).padStart(9,'0')).localeCompare(b.data_compra+'|'+String(b.compra_id).padStart(9,'0'))).forEach(i=>FPM[i.produto_id]=i.fornecedor);
+    if(F){const es=await allRows(()=>sb.from('vw_estoque').select('id,qtd_fisica').order('id')),m={};es.forEach(x=>m[x.id]=x.qtd_fisica);d.forEach(x=>x.qtd_fisica=m[x.id])}}
+  const fo=[...new Set(Object.values(FPM))].sort((a,b)=>a.localeCompare(b));
+  const draw=()=>{const t=$('#bf').value.toLowerCase().trim(),fs=AG?$('#bfo').value:'';
+    CATF=d.filter(r=>(!t||(r.sku+r.nome+(r.modelo||'')+(r.marca||'')).toLowerCase().includes(t))&&(!fs||(fs=='__sem'?!FPM[r.id]:FPM[r.id]==fs)));
+    $('#lst').innerHTML=T([['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome+(r.modelo?' '+r.modelo:''))],...(AG?[['Fornecedor',r=>esc(FPM[r.id]||'—')]]:[]),['Preço cheio',r=>R(r.preco_cheio)],...(F?[['Físico',r=>r.qtd_fisica??'']]:[]),['Disponível',r=>`<b>${r.qtd_disponivel}</b>`]],CATF)};
+  main(`<input id="bf" placeholder="Buscar por nome ou código">${AG?`<select id="bfo"><option value="">Todos os fornecedores</option>${fo.map(f=>`<option>${esc(f)}</option>`).join('')}<option value="__sem">Sem fornecedor</option></select><button class="s" onclick="pdfCat()">Baixar PDF para contagem</button>`:''}<div id="lst"></div>`);
+  draw();$('#bf').oninput=draw;if(AG)$('#bfo').oninput=draw;
 },
 async estoque(){
   const d=A?await q(sb.from('produtos').select('*').eq('ativo',true).order('nome')):await q(sb.from('vw_estoque').select('*').order('nome'));
@@ -153,12 +164,14 @@ async compras(){
   if(A){const cs=await allRows(()=>sb.from('compra_itens').select('id,custo_aquisicao').order('id')),cc={};cs.forEach(x=>cc[x.id]=+x.custo_aquisicao);d.forEach(i=>i.custo=cc[i.id]||0)}
   const g={};d.forEach(i=>{const c=g[i.compra_id]=g[i.compra_id]||{id:i.compra_id,data_compra:i.data_compra,fornecedor:i.fornecedor,documento:i.documento,status:i.status,forma_pagamento:i.forma_pagamento,obs_pagamento:i.obs_pagamento,itens:[],total:0,qc:0,qr:0};c.itens.push(i);c.qc+=i.qtd_comprada;c.qr+=i.qtd_recebida;c.total+=i.qtd_comprada*(i.custo||0)});
   CMP=Object.values(g).sort((x,y)=>y.data_compra.localeCompare(x.data_compra)||y.id-x.id);
-  const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Fornecedor',r=>esc(r.fornecedor)],['Pedido de compra',r=>`<button class="s" onclick="abrirCompra(${r.id})">${esc(r.documento)}</button>`],['Itens',r=>r.itens.length],['Recebido',r=>`${r.qr} de ${r.qc} un.`],['Situação',r=>STC[r.status]||r.status],...(A?[['Valor total',r=>R(r.total)],['Pagamento',r=>esc(FPL[r.forma_pagamento]||'—')]]:[])];
-  main('<div id="pn"></div>'+(A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><select id="b5"><option value="">Forma de pagamento da compra</option>${opFP()}</select><input id="b6" placeholder="Detalhes do pagamento (parcelas, vencimentos, nº do cheque)">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+(A?selFP():'')+box(c,CMP,r=>[r.fornecedor,r.documento,r.data_compra,FPL[r.forma_pagamento],r.itens.map(i=>i.nome+' '+i.sku).join(' ')].join(' '),'Buscar por fornecedor, pedido de compra ou produto'));
+  const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Pedido de compra',r=>`<button class="s" onclick="abrirCompra(${r.id})">${esc(r.documento)}</button>`],['Itens',r=>r.itens.length],['Recebido',r=>`${r.qr} de ${r.qc} un.`],['Situação',r=>STC[r.status]||r.status],...(A?[['Valor total',r=>R(r.total)],['Pagamento',r=>esc(FPL[r.forma_pagamento]||'—')]]:[])];
+  const rd=(rows,open)=>{const f={};rows.forEach(r=>(f[r.fornecedor]=f[r.fornecedor]||[]).push(r));
+    return Object.entries(f).sort((x,y)=>x[0].localeCompare(y[0])).map(([n,l])=>`<details${open?' open':''}><summary>${esc(n)} · ${l.length} pedido(s)${A?' · '+R(l.reduce((s,x)=>s+x.total,0)):''} · ${l.reduce((s,x)=>s+x.qc-x.qr,0)} un. pendentes</summary>${T(c,l)}</details>`).join('')||'<p class="m">Nenhuma compra encontrada.</p>'};
+  main('<div id="pn"></div>'+(A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><select id="b5"><option value="">Forma de pagamento da compra</option>${opFP()}</select><input id="b6" placeholder="Detalhes do pagamento (parcelas, vencimentos, nº do cheque)">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+(A?selFP():'')+box(c,CMP,r=>[r.fornecedor,r.documento,r.data_compra,FPL[r.forma_pagamento],r.itens.map(i=>i.nome+' '+i.sku).join(' ')].join(' '),'Buscar por fornecedor, pedido de compra ou produto',rd));
 },
 async pedidos(){
-  const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(1000));
-  const c=[['Nº',r=>esc(r.numero)],['Loja',r=>esc(un(r.unidade_id))],['Data',r=>r.data.split('-').reverse().join('/')],['Situação',r=>ST[r.status]],['Valor final',r=>R(r.valor_final)]];
+  const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(1000));PED=d;
+  const c=[['Nº',r=>`<button class="s" onclick="abrirPedido(${r.id})">${esc(r.numero)}</button>`],['Loja',r=>esc(un(r.unidade_id))],['Data',r=>r.data.split('-').reverse().join('/')],['Situação',r=>ST[r.status]],['Valor final',r=>R(r.valor_final)]];
   if(A)c.push(['',r=>acoes(r)]);
   main('<div id="pn"></div>'+(P?`<details><summary>+ Lançar pedido da loja</summary><div class="f"><select id="c1">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><input id="c2" placeholder="Número do pedido"><input id="c3" type="date" value="${new Date().toISOString().slice(0,10)}">${pick('c4',0)}<input id="c5" inputmode="decimal" placeholder="Desconto total (R$), se houver" oninput="totais('c4')"><input id="c6" placeholder="Observações"><button onclick="lancar()">Lançar pedido</button></div></details>`:'')+box(c,d,r=>[r.numero,un(r.unidade_id),ST[r.status],r.data,r.observacoes].join(' '),'Buscar pedido por número, loja ou situação'));
 },
@@ -286,6 +299,24 @@ function abrirCompra(id){const c=CMP.find(x=>x.id==id);if(!c)return;
     +`<p>${A?`<button class="s" onclick="pagto(${c.id})">Alterar pagamento</button> `:''}<button class="s" onclick="$('#pn').innerHTML=''">Fechar</button></p></div>`;scrollTo(0,0)}
 async function receberD(cid,id,pend){const n=prompt(`Quantas unidades chegaram? (pendente: ${pend})`);if(n==null)return;
   if(await rpc('registrar_recebimento',{p_compra_item:id,p_qtd:parseInt(n),p_chave:crypto.randomUUID(),p_documento:null,p_obs:null})){await go('compras');abrirCompra(cid)}}
+
+let PED=[],FPM={},CATF=[];
+async function abrirPedido(id){try{const p=PED.find(x=>x.id==id);if(!p)return;
+  const it=await q(sb.from('vw_pedido_itens').select('*').eq('pedido_id',id).order('id'));
+  const sit=i=>[i.qtd_reservada&&i.qtd_reservada+' reservado(s)',i.qtd_pendente&&i.qtd_pendente+' aguardando autorização',i.qtd_comprometida&&i.qtd_comprometida+' aguardando mercadoria',i.qtd_retirada&&i.qtd_retirada+' retirado(s)',i.qtd_loja&&i.qtd_loja+' saiu da loja',i.qtd_devolvida&&i.qtd_devolvida+' devolvido(s)'].filter(Boolean).join(' · ')||'—';
+  $('#pn').innerHTML=`<div class="card"><b>Pedido ${esc(p.numero)}</b> · ${esc(un(p.unidade_id))}<br><span class="m">${p.data.split('-').reverse().join('/')} · ${ST[p.status]}${p.freteiro?' · Freteiro: '+esc(p.freteiro):''}</span>${p.observacoes?`<br><span class="m">Obs.: ${esc(p.observacoes)}</span>`:''}<br>Total dos itens ${R(p.valor_bruto)} · Desconto ${R(p.desconto_total)} · <b>Valor final ${R(p.valor_final)}</b>`
+    +T([['Produto',r=>esc(r.nome)+'<br><span class="m">'+esc(r.sku)+'</span>'],['Qtd',r=>r.quantidade],['Preço unit.',r=>R(r.preco_unitario)],['Desconto',r=>R(r.desconto_rateado)],['Valor líquido',r=>R(r.valor_liquido)],['Situação',r=>sit(r)]],it)
+    +`<p><button class="s" onclick="$('#pn').innerHTML=''">Fechar</button></p></div>`;scrollTo(0,0)}catch(e){toast(e.message,1)}}
+function pdfCat(){try{
+  if(!CATF.length)return toast('Nenhum produto neste filtro.',1);
+  const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  const fo=$('#bfo')?$('#bfo').value:'',rows=CATF.slice().sort((a,b)=>(FPM[a.id]||'~').localeCompare(FPM[b.id]||'~')||a.nome.localeCompare(b.nome));
+  doc.setFontSize(14);doc.text('Casa Blanca - Contagem de estoque',14,14);
+  doc.setFontSize(9);doc.text(new Date().toLocaleString('pt-BR')+'  |  '+(fo?(fo=='__sem'?'Sem fornecedor':'Fornecedor: '+fo):'Todos os fornecedores')+'  |  '+rows.length+' produtos',14,20);
+  const head=['Código','Produto','Fornecedor',...(F?['Físico (sistema)']:[]),'Disponível','Contagem','Observação'],n=head.length;
+  doc.autoTable({head:[head],body:rows.map(r=>[r.sku,[r.nome,r.modelo,r.marca].filter(Boolean).join(' '),FPM[r.id]||'',...(F?[r.qtd_fisica??'']:[]),r.qtd_disponivel,'','']),startY:24,styles:{fontSize:8,cellPadding:2,minCellHeight:9,lineColor:[150,150,150],lineWidth:.2},headStyles:{fillColor:[15,92,110],textColor:255},columnStyles:{[n-2]:{cellWidth:28},[n-1]:{cellWidth:45}}});
+  const pg=doc.getNumberOfPages();for(let i=1;i<=pg;i++){doc.setPage(i);doc.setFontSize(8);doc.text('Página '+i+' de '+pg,doc.internal.pageSize.getWidth()-34,doc.internal.pageSize.getHeight()-6)}
+  doc.save('contagem-estoque-'+new Date().toISOString().slice(0,10)+'.pdf')}catch(e){toast('Não foi possível gerar o PDF: '+e.message,1)}}
 
 start();
 </script>
