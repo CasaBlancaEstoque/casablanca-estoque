@@ -104,13 +104,13 @@ async dash(){
   const [v,pr,cp,ci,mt,pd]=await Promise.all([
     allRows(()=>sb.from('vw_vendas_itens').select('*').order('data').order('pedido_id').order('produto_id')),
     allRows(()=>sb.from('produtos').select('id,qtd_fisica,qtd_avariada,custo_atual').eq('ativo',true).order('id')),
-    allRows(()=>sb.from('compras').select('id,fornecedor,data_compra,forma_pagamento').order('id')),
+    allRows(()=>sb.from('compras').select('id,fornecedor,data_compra,forma_pagamento,status').order('id')),
     allRows(()=>sb.from('compra_itens').select('compra_id,produto_id,qtd_comprada,qtd_recebida,custo_aquisicao').order('id')),
     q(sb.from('metas_mensais').select('*')).catch(()=>[]),
     q(sb.from('pedidos').select('status').in('status',['aguardando_autorizacao','aguardando_recebimento','aguardando_retirada']).limit(1000))]);
   const cm={};cp.forEach(c=>cm[c.id]=c);
   const kc=c=>c.data_compra+'|'+String(c.id).padStart(9,'0'),fp={};
-  ci.slice().sort((a,b)=>kc(cm[a.compra_id]).localeCompare(kc(cm[b.compra_id]))).forEach(i=>fp[i.produto_id]=cm[i.compra_id].fornecedor);
+  ci.filter(i=>cm[i.compra_id].status!='cancelada').sort((a,b)=>kc(cm[a.compra_id]).localeCompare(kc(cm[b.compra_id]))).forEach(i=>fp[i.produto_id]=cm[i.compra_id].fornecedor);
   const sum=(a,f)=>a.reduce((n,x)=>n+(+f(x)||0),0);
   const grp=(a,k,f)=>{const g={};a.forEach(x=>{const n=k(x);g[n]=(g[n]||0)+(+f(x)||0)});return Object.entries(g).sort((a,b)=>b[1]-a[1])};
   const vEst=sum(pr,p=>p.qtd_fisica*p.custo_atual),vAv=sum(pr,p=>p.qtd_avariada*p.custo_atual);
@@ -143,8 +143,8 @@ async dash(){
 async catalogo(){
   const d=await allRows(()=>sb.from('vw_catalogo').select('*').order('nome').order('id')),AG=A||G;
   FPM={};
-  if(AG){const ci=await allRows(()=>sb.from('vw_compra_itens').select('compra_id,data_compra,fornecedor,produto_id').order('id'));
-    ci.sort((a,b)=>(a.data_compra+'|'+String(a.compra_id).padStart(9,'0')).localeCompare(b.data_compra+'|'+String(b.compra_id).padStart(9,'0'))).forEach(i=>FPM[i.produto_id]=i.fornecedor);
+  if(AG){const ci=await allRows(()=>sb.from('vw_compra_itens').select('compra_id,data_compra,fornecedor,produto_id,status').order('id'));
+    ci.filter(i=>i.status!='cancelada').sort((a,b)=>(a.data_compra+'|'+String(a.compra_id).padStart(9,'0')).localeCompare(b.data_compra+'|'+String(b.compra_id).padStart(9,'0'))).forEach(i=>FPM[i.produto_id]=i.fornecedor);
     if(F){const es=await allRows(()=>sb.from('vw_estoque').select('id,qtd_fisica').order('id')),m={};es.forEach(x=>m[x.id]=x.qtd_fisica);d.forEach(x=>x.qtd_fisica=m[x.id])}}
   const fo=[...new Set(Object.values(FPM))].sort((a,b)=>a.localeCompare(b));
   const draw=()=>{const t=$('#bf').value.toLowerCase().trim(),fs=AG?$('#bfo').value:'';
@@ -162,7 +162,7 @@ async estoque(){
 async compras(){
   const d=await allRows(()=>sb.from('vw_compra_itens').select('*').order('compra_id',{ascending:false}).order('id'));
   if(A){const cs=await allRows(()=>sb.from('compra_itens').select('id,custo_aquisicao').order('id')),cc={};cs.forEach(x=>cc[x.id]=+x.custo_aquisicao);d.forEach(i=>i.custo=cc[i.id]||0)}
-  const g={};d.forEach(i=>{const c=g[i.compra_id]=g[i.compra_id]||{id:i.compra_id,data_compra:i.data_compra,fornecedor:i.fornecedor,documento:i.documento,status:i.status,forma_pagamento:i.forma_pagamento,obs_pagamento:i.obs_pagamento,itens:[],total:0,qc:0,qr:0};c.itens.push(i);c.qc+=i.qtd_comprada;c.qr+=i.qtd_recebida;c.total+=i.qtd_comprada*(i.custo||0)});
+  const g={};d.forEach(i=>{const c=g[i.compra_id]=g[i.compra_id]||{id:i.compra_id,data_compra:i.data_compra,fornecedor:i.fornecedor,documento:i.documento,status:i.status,forma_pagamento:i.forma_pagamento,obs_pagamento:i.obs_pagamento,motivo:i.motivo_cancelamento,vcanc:i.valor_cancelado,itens:[],total:0,qc:0,qr:0};c.itens.push(i);c.qc+=i.qtd_comprada;c.qr+=i.qtd_recebida;c.total+=i.qtd_comprada*(i.custo||0)});
   CMP=Object.values(g).sort((x,y)=>y.data_compra.localeCompare(x.data_compra)||y.id-x.id);
   const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Pedido de compra',r=>`<button class="s" onclick="abrirCompra(${r.id})">${esc(r.documento)}</button>`],['Itens',r=>r.itens.length],['Recebido',r=>`${r.qr} de ${r.qc} un.`],['Situação',r=>STC[r.status]||r.status],...(A?[['Valor total',r=>R(r.total)],['Pagamento',r=>esc(FPL[r.forma_pagamento]||'—')]]:[])];
   const rd=(rows,open)=>{const f={};rows.forEach(r=>(f[r.fornecedor]=f[r.fornecedor]||[]).push(r));
@@ -292,11 +292,11 @@ function chart(id,type,labels,sets,o){const box=$('#cv_'+id);if(!box)return;if(C
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:dn||sets.length>1,position:'bottom',labels:{color:fg}},tooltip:{callbacks:{label:c=>(dn?c.label:c.dataset.label)+': '+R(c.parsed.y??c.parsed)}}},
       scales:dn?{}:{x:{ticks:{color:fg},grid:{color:ln}},y:{ticks:{color:fg,callback:n=>R(n)},grid:{color:ln}}},...(o||{})}})}
 
-const STC={aberta:'Aguardando',parcial:'Recebida em parte',recebida:'Recebida'};let CMP=[];
+const STC={aberta:'Aguardando',parcial:'Recebida em parte',recebida:'Recebida',cancelada:'Cancelada'};let CMP=[];
 function abrirCompra(id){const c=CMP.find(x=>x.id==id);if(!c)return;
-  $('#pn').innerHTML=`<div class="card"><b>Pedido de compra ${esc(c.documento)}</b> · ${esc(c.fornecedor)}<br><span class="m">${c.data_compra.split('-').reverse().join('/')} · ${STC[c.status]||c.status}${A?' · Pagamento: '+esc((FPL[c.forma_pagamento]||'não informado')+(c.obs_pagamento?' ('+c.obs_pagamento+')':'')):''}</span>${A?`<br><b>Valor total: ${R(c.total)}</b>`:''}`
+  $('#pn').innerHTML=`<div class="card"><b>Pedido de compra ${esc(c.documento)}</b> · ${esc(c.fornecedor)}<br><span class="m">${c.data_compra.split('-').reverse().join('/')} · ${STC[c.status]||c.status}${A?' · Pagamento: '+esc((FPL[c.forma_pagamento]||'não informado')+(c.obs_pagamento?' ('+c.obs_pagamento+')':'')):''}</span>${A?`<br><b>Valor total: ${R(c.total)}</b>${c.vcanc?`<br>Valor cancelado: ${R(c.vcanc)}${c.motivo?' · Motivo: '+esc(c.motivo):''}`:''}`:''}`
     +T([['Produto',r=>esc(r.nome)+'<br><span class="m">'+esc(r.sku)+'</span>'],['Comprada',r=>r.qtd_comprada],['Recebida',r=>r.qtd_recebida],['Pendente',r=>r.qtd_pendente],...(A?[['Custo unit.',r=>R(r.custo)],['Subtotal',r=>R(r.qtd_comprada*r.custo)]]:[]),['',r=>r.qtd_pendente>0?`<button class="s" onclick="receberD(${c.id},${r.id},${r.qtd_pendente})">Receber</button>`:'']],c.itens)
-    +`<p>${A?`<button class="s" onclick="pagto(${c.id})">Alterar pagamento</button> `:''}<button class="s" onclick="$('#pn').innerHTML=''">Fechar</button></p></div>`;scrollTo(0,0)}
+    +`<p>${A?`<button class="s" onclick="pagto(${c.id})">Alterar pagamento</button> `+(c.status!='cancelada'&&c.qc>c.qr?`<button class="s" onclick="cancelarCompra(${c.id})">Cancelar compra</button> `:''):''}<button class="s" onclick="$('#pn').innerHTML=''">Fechar</button></p></div>`;scrollTo(0,0)}
 async function receberD(cid,id,pend){const n=prompt(`Quantas unidades chegaram? (pendente: ${pend})`);if(n==null)return;
   if(await rpc('registrar_recebimento',{p_compra_item:id,p_qtd:parseInt(n),p_chave:crypto.randomUUID(),p_documento:null,p_obs:null})){await go('compras');abrirCompra(cid)}}
 
@@ -317,6 +317,10 @@ function pdfCat(){try{
   doc.autoTable({head:[head],body:rows.map(r=>[r.sku,[r.nome,r.modelo,r.marca].filter(Boolean).join(' '),FPM[r.id]||'',...(F?[r.qtd_fisica??'']:[]),r.qtd_disponivel,'','']),startY:24,styles:{fontSize:8,cellPadding:2,minCellHeight:9,lineColor:[150,150,150],lineWidth:.2},headStyles:{fillColor:[15,92,110],textColor:255},columnStyles:{[n-2]:{cellWidth:28},[n-1]:{cellWidth:45}}});
   const pg=doc.getNumberOfPages();for(let i=1;i<=pg;i++){doc.setPage(i);doc.setFontSize(8);doc.text('Página '+i+' de '+pg,doc.internal.pageSize.getWidth()-34,doc.internal.pageSize.getHeight()-6)}
   doc.save('contagem-estoque-'+new Date().toISOString().slice(0,10)+'.pdf')}catch(e){toast('Não foi possível gerar o PDF: '+e.message,1)}}
+
+async function cancelarCompra(id){const m=prompt('Motivo do cancelamento da compra:');if(m==null)return;if(!m.trim())return toast('Informe o motivo.',1);
+  if(!confirm('Cancelar o que ainda não chegou desta compra? Esta ação não pode ser desfeita.'))return;
+  if(await rpc('cancelar_compra',{p_compra:id,p_motivo:m})){await go('compras');abrirCompra(id)}}
 
 start();
 </script>
