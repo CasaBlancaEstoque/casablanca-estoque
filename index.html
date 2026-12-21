@@ -39,6 +39,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 .kpi span,.kpi small{font-size:12px;color:var(--mt)}.kpi b{font-size:20px}
 .bar{height:10px;background:var(--ln);border-radius:6px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ac)}
 .cv{position:relative;height:250px;margin-top:8px}.neg{color:#d65a5a}
+input[type=date],input[type=month]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:44px}
 .r3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .r3 label{font-size:12px;color:var(--mt)}
 #toast{position:fixed;left:12px;right:12px;bottom:14px;padding:12px;border-radius:8px;background:#23683a;color:#fff;display:none;z-index:9}
@@ -148,9 +149,12 @@ async estoque(){
   main('<div id="pn"></div>'+(A?`<details><summary>+ Novo produto</summary><div class="f"><input id="a1" placeholder="Código (deixe em branco para gerar sozinho)"><input id="a2" placeholder="Nome"><input id="a3" placeholder="Marca"><input id="a4" placeholder="Modelo"><input id="a5" inputmode="decimal" placeholder="Custo (R$)"><button onclick="novoP()">Cadastrar produto</button></div></details>`:'')+box(c,d,r=>[r.sku,r.nome,r.marca,r.modelo].join(' '),'Buscar produto por nome ou código'));
 },
 async compras(){
-  const d=await q(sb.from('vw_compra_itens').select('*').order('data_compra',{ascending:false}).order('id',{ascending:false}).limit(1000));
-  const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Fornecedor',r=>esc(r.fornecedor)],['Documento',r=>esc(r.documento)],['Produto',r=>esc(r.nome)],['Comprada',r=>r.qtd_comprada],['Recebida',r=>r.qtd_recebida],['Pendente',r=>r.qtd_pendente],['Já vendida',r=>r.qtd_comprometida],['Saldo livre',r=>r.saldo_futuro],...(A?[['Pagamento',r=>esc((FPL[r.forma_pagamento]||'—')+(r.obs_pagamento?' · '+r.obs_pagamento:''))]]:[]),['',r=>(r.qtd_pendente>0?`<button class="s" onclick="receber(${r.id},${r.qtd_pendente})">Receber</button> `:'')+(A?`<button class="s" onclick="pagto(${r.compra_id})">Pagamento</button>`:'')]];
-  main((A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><select id="b5"><option value="">Forma de pagamento da compra</option>${opFP()}</select><input id="b6" placeholder="Detalhes do pagamento (parcelas, vencimentos, nº do cheque)">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+(A?selFP():'')+box(c,d,r=>[r.fornecedor,r.documento,r.nome,r.sku,r.data_compra,FPL[r.forma_pagamento]].join(' '),'Buscar por fornecedor, documento ou produto'));
+  const d=await allRows(()=>sb.from('vw_compra_itens').select('*').order('compra_id',{ascending:false}).order('id'));
+  if(A){const cs=await allRows(()=>sb.from('compra_itens').select('id,custo_aquisicao').order('id')),cc={};cs.forEach(x=>cc[x.id]=+x.custo_aquisicao);d.forEach(i=>i.custo=cc[i.id]||0)}
+  const g={};d.forEach(i=>{const c=g[i.compra_id]=g[i.compra_id]||{id:i.compra_id,data_compra:i.data_compra,fornecedor:i.fornecedor,documento:i.documento,status:i.status,forma_pagamento:i.forma_pagamento,obs_pagamento:i.obs_pagamento,itens:[],total:0,qc:0,qr:0};c.itens.push(i);c.qc+=i.qtd_comprada;c.qr+=i.qtd_recebida;c.total+=i.qtd_comprada*(i.custo||0)});
+  CMP=Object.values(g).sort((x,y)=>y.data_compra.localeCompare(x.data_compra)||y.id-x.id);
+  const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Fornecedor',r=>esc(r.fornecedor)],['Pedido de compra',r=>`<button class="s" onclick="abrirCompra(${r.id})">${esc(r.documento)}</button>`],['Itens',r=>r.itens.length],['Recebido',r=>`${r.qr} de ${r.qc} un.`],['Situação',r=>STC[r.status]||r.status],...(A?[['Valor total',r=>R(r.total)],['Pagamento',r=>esc(FPL[r.forma_pagamento]||'—')]]:[])];
+  main('<div id="pn"></div>'+(A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><select id="b5"><option value="">Forma de pagamento da compra</option>${opFP()}</select><input id="b6" placeholder="Detalhes do pagamento (parcelas, vencimentos, nº do cheque)">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+(A?selFP():'')+box(c,CMP,r=>[r.fornecedor,r.documento,r.data_compra,FPL[r.forma_pagamento],r.itens.map(i=>i.nome+' '+i.sku).join(' ')].join(' '),'Buscar por fornecedor, pedido de compra ou produto'));
 },
 async pedidos(){
   const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(1000));
@@ -259,7 +263,7 @@ async function avaria(id){const n=prompt('Quantas unidades estão avariadas?');i
 async function avariaPed(prod,item){const n=prompt('Quantas unidades deste item estão avariadas?','1');if(n==null)return;const m=prompt('Descreva a avaria (motivo):');if(m==null)return;reload(await rpc('registrar_avaria',{p_produto:prod,p_qtd:parseInt(n),p_motivo:m,p_pedido_item:item}))}
 async function resolverAv(id){const a=prompt('Digite 1 para RECUPERAR (volta para o disponível) ou 2 para BAIXAR (descarte ou devolução ao fornecedor):');if(a!='1'&&a!='2')return;const n=prompt('Quantas unidades?');if(n==null)return;const m=prompt(a=='2'?'Motivo da baixa:':'Observação (opcional):')||'';reload(await rpc('resolver_avaria',{p_produto:id,p_qtd:parseInt(n),p_acao:a=='1'?'recuperar':'baixar',p_motivo:m}))}
 
-async function pagto(id){const a=prompt('Forma de pagamento:\n1 = À vista\n2 = Cartão da fábrica\n3 = Cartão Blu\n4 = Boleto\n5 = Cheque');if(a==null)return;const k=['a_vista','cartao_fabrica','cartao_blu','boleto','cheque'][+a-1];if(!k)return toast('Digite um número de 1 a 5.',1);const o=prompt('Detalhes (parcelas, vencimentos, nº do cheque). Pode deixar em branco:')||null;reload(await rpc('atualizar_pagamento_compra',{p_compra:id,p_forma:k,p_obs:o}))}
+async function pagto(id){const a=prompt('Forma de pagamento:\n1 = À vista\n2 = Cartão da fábrica\n3 = Cartão Blu\n4 = Boleto\n5 = Cheque');if(a==null)return;const k=['a_vista','cartao_fabrica','cartao_blu','boleto','cheque'][+a-1];if(!k)return toast('Digite um número de 1 a 5.',1);const o=prompt('Detalhes (parcelas, vencimentos, nº do cheque). Pode deixar em branco:')||null;if(await rpc('atualizar_pagamento_compra',{p_compra:id,p_forma:k,p_obs:o})){await go('compras');abrirCompra(id)}}
 
 function totais(k){const el=$('#'+k+'t');if(!el)return;const l=IT[k]||[];if(!l.length){el.innerHTML='';return}
   const b=l.reduce((n,x)=>n+x.qtd*x.val,0);
@@ -274,6 +278,14 @@ function chart(id,type,labels,sets,o){const box=$('#cv_'+id);if(!box)return;if(C
   CH[id]=new Chart(box.firstChild,{type,data:{labels,datasets:sets.map((x,i)=>({backgroundColor:type=='line'?undefined:(dn?labels.map((_,j)=>pal[j%8]):pal[i%8]),borderColor:dn?'transparent':pal[i%8],...x}))},
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:dn||sets.length>1,position:'bottom',labels:{color:fg}},tooltip:{callbacks:{label:c=>(dn?c.label:c.dataset.label)+': '+R(c.parsed.y??c.parsed)}}},
       scales:dn?{}:{x:{ticks:{color:fg},grid:{color:ln}},y:{ticks:{color:fg,callback:n=>R(n)},grid:{color:ln}}},...(o||{})}})}
+
+const STC={aberta:'Aguardando',parcial:'Recebida em parte',recebida:'Recebida'};let CMP=[];
+function abrirCompra(id){const c=CMP.find(x=>x.id==id);if(!c)return;
+  $('#pn').innerHTML=`<div class="card"><b>Pedido de compra ${esc(c.documento)}</b> · ${esc(c.fornecedor)}<br><span class="m">${c.data_compra.split('-').reverse().join('/')} · ${STC[c.status]||c.status}${A?' · Pagamento: '+esc((FPL[c.forma_pagamento]||'não informado')+(c.obs_pagamento?' ('+c.obs_pagamento+')':'')):''}</span>${A?`<br><b>Valor total: ${R(c.total)}</b>`:''}`
+    +T([['Produto',r=>esc(r.nome)+'<br><span class="m">'+esc(r.sku)+'</span>'],['Comprada',r=>r.qtd_comprada],['Recebida',r=>r.qtd_recebida],['Pendente',r=>r.qtd_pendente],...(A?[['Custo unit.',r=>R(r.custo)],['Subtotal',r=>R(r.qtd_comprada*r.custo)]]:[]),['',r=>r.qtd_pendente>0?`<button class="s" onclick="receberD(${c.id},${r.id},${r.qtd_pendente})">Receber</button>`:'']],c.itens)
+    +`<p>${A?`<button class="s" onclick="pagto(${c.id})">Alterar pagamento</button> `:''}<button class="s" onclick="$('#pn').innerHTML=''">Fechar</button></p></div>`;scrollTo(0,0)}
+async function receberD(cid,id,pend){const n=prompt(`Quantas unidades chegaram? (pendente: ${pend})`);if(n==null)return;
+  if(await rpc('registrar_recebimento',{p_compra_item:id,p_qtd:parseInt(n),p_chave:crypto.randomUUID(),p_documento:null,p_obs:null})){await go('compras');abrirCompra(cid)}}
 
 start();
 </script>
