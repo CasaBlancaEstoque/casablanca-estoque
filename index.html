@@ -34,6 +34,11 @@ input[type=checkbox]{width:auto;margin-right:8px}
 .sug{max-height:260px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--ln);border-radius:8px;margin:4px 0}
 .tot{padding:10px 12px;margin:0 0 8px;border:1px dashed var(--ln);border-radius:8px}
 .sug:empty,.tot:empty{display:none}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.kpi span,.kpi small{font-size:12px;color:var(--mt)}.kpi b{font-size:20px}
+.bar{height:10px;background:var(--ln);border-radius:6px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ac)}
+.cv{position:relative;height:250px;margin-top:8px}.neg{color:#d65a5a}
 .r3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .r3 label{font-size:12px;color:var(--mt)}
 #toast{position:fixed;left:12px;right:12px;bottom:14px;padding:12px;border-radius:8px;background:#23683a;color:#fff;display:none;z-index:9}
@@ -43,6 +48,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 <body>
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 const SU='https://mzaygdtbicjlyywokklq.supabase.co',SK='sb_publishable_4oCs1Tw3iR8x6_gznAGSiQ_BJXWNoce';
 const sb=supabase.createClient(SU,SK);
@@ -79,9 +85,9 @@ async function start(){
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
   A=me.papel=='admin';G=me.papel=='gestor';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
+  M=[['dash','Dashboard',A],['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
   $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
-  go('catalogo');
+  go(A?'dash':'catalogo');
 }
 async function sair(){await sb.auth.signOut();login()}
 async function go(t){tab=t;IT={};CAT=[];document.querySelectorAll('nav button').forEach(b=>b.className=b.id=='t_'+t?'on':'');
@@ -89,6 +95,47 @@ async function go(t){tab=t;IT={};CAT=[];document.querySelectorAll('nav button').
 
 /* ---------- telas ---------- */
 const V={
+async dash(){
+  const hoje=new Date(),mes0=hoje.getFullYear()+'-'+String(hoje.getMonth()+1).padStart(2,'0');
+  main(`<div class="r3"><label>Mês<input type="month" id="dm" value="${mes0}"></label></div><div id="dx"><p class="m">Carregando os indicadores…</p></div>`);
+  const [v,pr,cp,ci,mt,pd]=await Promise.all([
+    allRows(()=>sb.from('vw_vendas_itens').select('*').order('data').order('pedido_id').order('produto_id')),
+    allRows(()=>sb.from('produtos').select('id,qtd_fisica,qtd_avariada,custo_atual').eq('ativo',true).order('id')),
+    allRows(()=>sb.from('compras').select('id,fornecedor,data_compra,forma_pagamento').order('id')),
+    allRows(()=>sb.from('compra_itens').select('compra_id,produto_id,qtd_comprada,qtd_recebida,custo_aquisicao').order('id')),
+    q(sb.from('metas_mensais').select('*')).catch(()=>[]),
+    q(sb.from('pedidos').select('status').in('status',['aguardando_autorizacao','aguardando_recebimento','aguardando_retirada']).limit(1000))]);
+  const cm={};cp.forEach(c=>cm[c.id]=c);
+  const kc=c=>c.data_compra+'|'+String(c.id).padStart(9,'0'),fp={};
+  ci.slice().sort((a,b)=>kc(cm[a.compra_id]).localeCompare(kc(cm[b.compra_id]))).forEach(i=>fp[i.produto_id]=cm[i.compra_id].fornecedor);
+  const sum=(a,f)=>a.reduce((n,x)=>n+(+f(x)||0),0);
+  const grp=(a,k,f)=>{const g={};a.forEach(x=>{const n=k(x);g[n]=(g[n]||0)+(+f(x)||0)});return Object.entries(g).sort((a,b)=>b[1]-a[1])};
+  const vEst=sum(pr,p=>p.qtd_fisica*p.custo_atual),vAv=sum(pr,p=>p.qtd_avariada*p.custo_atual);
+  const trn={};let vTr=0;ci.forEach(i=>{const pen=i.qtd_comprada-i.qtd_recebida;if(pen>0){const f=cm[i.compra_id].fornecedor,x=pen*i.custo_aquisicao;trn[f]=(trn[f]||0)+x;vTr+=x}});
+  const ct={};ci.forEach(i=>ct[i.compra_id]=(ct[i.compra_id]||0)+i.qtd_comprada*i.custo_aquisicao);
+  const ST2={aguardando_autorizacao:'Aguardando autorização',aguardando_recebimento:'Aguardando mercadoria',aguardando_retirada:'Aguardando retirada'};
+  const K=(t,x,sub,cls)=>`<div class="kpi"><span>${t}</span><b ${cls?`class="${cls}"`:''}>${x}</b>${sub?`<small>${sub}</small>`:''}</div>`;
+  const CC=(id,t)=>`<div class="card"><b>${t}</b><div class="cv" id="cv_${id}"></div></div>`;
+  const draw=()=>{const mes=$('#dm').value||mes0,vm=v.filter(x=>x.data.startsWith(mes));
+    const fat=sum(vm,x=>x.receita_liquida),lb=sum(vm,x=>x.lucro_bruto),npd=new Set(vm.map(x=>x.pedido_id)).size;
+    const mm=mt.find(m=>m.mes.startsWith(mes))||{meta_faturamento:0,despesas:0},meta=+mm.meta_faturamento,desp=+mm.despesas,ll=lb-desp,pc=meta?100*fat/meta:0;
+    let proj='';if(mes==mes0){const d=hoje.getDate(),td=new Date(+mes.slice(0,4),+mes.slice(5,7),0).getDate();proj=K('Projeção de fechamento',R(fat/d*td),`ritmo de ${d} de ${td} dias`)}
+    $('#dx').innerHTML=`<div class="kpis">`+K('Faturamento do mês',R(fat),`${npd} pedidos · ticket médio ${R(npd?fat/npd:0)}`)+K('Lucro bruto',R(lb),`margem bruta ${fat?(100*lb/fat).toFixed(1):0}%`)+K('Despesas do mês',R(desp),desp?'informadas manualmente':'informe abaixo')+K('Lucro líquido',R(ll),'lucro bruto − despesas',ll<0?'neg':'')+K('Estoque físico (custo)',R(vEst),`avariado: ${R(vAv)}`)+K('Em trânsito (custo)',R(vTr),`${Object.keys(trn).length} fornecedor(es)`)+K('Pedidos em andamento',pd.length,'aguardando autorização, mercadoria ou retirada')+proj
+      +`<div class="kpi" style="grid-column:1/-1"><span>Cumprimento da meta mensal</span><b>${meta?pc.toFixed(1)+'%':'Meta não informada'}</b><div class="bar"><i style="width:${Math.min(pc,100)}%"></i></div><small>Meta ${R(meta)} · faltam ${R(Math.max(meta-fat,0))}</small></div></div>`
+      +`<details><summary>Meta e despesas do mês</summary><div class="f"><input id="dmeta" inputmode="decimal" placeholder="Meta de faturamento (R$)" value="${meta?String(meta).replace('.',','):''}"><input id="ddesp" inputmode="decimal" placeholder="Despesas operacionais do mês (R$)" value="${desp?String(desp).replace('.',','):''}"><button onclick="salvarMeta()">Salvar</button></div></details>`
+      +CC('loja','Faturamento por loja')+CC('mes','Últimos 6 meses: faturamento, lucro bruto e meta')+CC('forn','Faturamento por fornecedor')+CC('trn','Custo em trânsito por fornecedor')+CC('top','Produtos que mais faturam')+CC('sit','Pedidos em andamento')+CC('pg','Compras do mês por forma de pagamento');
+    const L=grp(vm,x=>x.unidade,x=>x.receita_liquida);chart('loja','bar',L.map(e=>e[0]),[{label:'Faturamento',data:L.map(e=>e[1])}]);
+    const [yy,mo]=mes.split('-').map(Number),ms=[];for(let i=5;i>=0;i--){const d=new Date(yy,mo-1-i,1);ms.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}
+    chart('mes','line',ms.map(m=>m.slice(5)+'/'+m.slice(0,4)),[{label:'Faturamento',data:ms.map(m=>sum(v.filter(x=>x.data.startsWith(m)),x=>x.receita_liquida)),tension:.3},{label:'Lucro bruto',data:ms.map(m=>sum(v.filter(x=>x.data.startsWith(m)),x=>x.lucro_bruto)),tension:.3},{label:'Meta',data:ms.map(m=>+((mt.find(z=>z.mes.startsWith(m))||{}).meta_faturamento||0)),borderDash:[6,4],pointRadius:0}]);
+    const F=grp(vm,x=>fp[x.produto_id]||'Sem fornecedor',x=>x.receita_liquida);chart('forn','doughnut',F.map(e=>e[0]),[{data:F.map(e=>e[1])}]);
+    const T2=Object.entries(trn).sort((a,b)=>b[1]-a[1]);chart('trn','bar',T2.map(e=>e[0]),[{label:'Custo em trânsito',data:T2.map(e=>e[1])}]);
+    const P=grp(vm,x=>x.produto,x=>x.receita_liquida).slice(0,5);chart('top','bar',P.map(e=>e[0].slice(0,18)),[{label:'Faturamento',data:P.map(e=>e[1])}]);
+    const S=grp(pd,x=>ST2[x.status],()=>1);chart('sit','doughnut',S.map(e=>e[0]),[{data:S.map(e=>e[1])}],{plugins:{tooltip:{callbacks:{label:c=>c.label+': '+c.parsed}}}});
+    const G=grp(cp.filter(c=>c.data_compra.startsWith(mes)),c=>FPL[c.forma_pagamento]||'Não informado',c=>ct[c.id]);chart('pg','doughnut',G.map(e=>e[0]),[{data:G.map(e=>e[1])}]);
+  };
+  window.salvarMeta=async()=>{const mes=$('#dm').value||mes0;if(await rpc('definir_meta_mensal',{p_mes:mes+'-01',p_meta:N($('#dmeta').value)||0,p_despesas:N($('#ddesp').value)||0})){mt.splice(0,mt.length,...await q(sb.from('metas_mensais').select('*')));draw()}};
+  $('#dm').oninput=draw;draw();
+},
 async catalogo(){
   const d=await q(sb.from('vw_catalogo').select('*').order('nome'));
   const draw=f=>$('#lst').innerHTML=T([['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome+(r.modelo?' '+r.modelo:''))],['Preço cheio',r=>R(r.preco_cheio)],['Disponível',r=>`<b>${r.qtd_disponivel}</b>`]],d.filter(r=>(r.sku+r.nome+(r.modelo||'')+(r.marca||'')).toLowerCase().includes(f.toLowerCase())));
@@ -218,6 +265,15 @@ function totais(k){const el=$('#'+k+'t');if(!el)return;const l=IT[k]||[];if(!l.l
   const b=l.reduce((n,x)=>n+x.qtd*x.val,0);
   if(k=='c4'){const d=N($('#c5')?$('#c5').value:'')||0;el.innerHTML=`Total dos itens: <b>${R(b)}</b>`+(d>0?` · Desconto: ${R(d)} (${b?(100*d/b).toFixed(1):0}%) · Valor final: <b>${R(Math.max(b-d,0))}</b>`:'')}
   else el.innerHTML=`Total da compra: <b>${R(b)}</b>`}
+
+const CH={};
+function chart(id,type,labels,sets,o){const box=$('#cv_'+id);if(!box)return;if(CH[id]){CH[id].destroy();delete CH[id]}
+  if(!labels.length||!sets.some(x=>x.data.some(n=>n>0))){box.innerHTML='<p class="m">Sem dados neste período.</p>';return}
+  box.innerHTML='<canvas></canvas>';const cs=getComputedStyle(document.body),fg=cs.color,ln=cs.getPropertyValue('--ln').trim(),pal=['#0f8aa6','#e0a030','#5b8c3e','#b24a6b','#6a5acd','#c2573a','#3d7a9a','#8a8a8a'];
+  const dn=type=='doughnut';
+  CH[id]=new Chart(box.firstChild,{type,data:{labels,datasets:sets.map((x,i)=>({backgroundColor:type=='line'?undefined:(dn?labels.map((_,j)=>pal[j%8]):pal[i%8]),borderColor:dn?'transparent':pal[i%8],...x}))},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:dn||sets.length>1,position:'bottom',labels:{color:fg}},tooltip:{callbacks:{label:c=>(dn?c.label:c.dataset.label)+': '+R(c.parsed.y??c.parsed)}}},
+      scales:dn?{}:{x:{ticks:{color:fg},grid:{color:ln}},y:{ticks:{color:fg,callback:n=>R(n)},grid:{color:ln}}},...(o||{})}})}
 
 start();
 </script>
