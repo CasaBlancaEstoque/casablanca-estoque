@@ -88,7 +88,7 @@ async function start(){
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
   A=me.papel=='admin';G=me.papel=='gestor';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['dash','Dashboard',A],['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
+  M=[['dash','Dashboard',A],['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
   $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
   go(A?'dash':'catalogo');
 }
@@ -167,7 +167,43 @@ async compras(){
   const c=[['Data',r=>r.data_compra.split('-').reverse().join('/')],['Pedido de compra',r=>`<button class="s" onclick="abrirCompra(${r.id})">${esc(r.documento)}</button>`],['Itens',r=>r.itens.length],['Recebido',r=>`${r.qr} de ${r.qc} un.`],['Situação',r=>STC[r.status]||r.status],...(A?[['Valor total',r=>R(r.total)],['Pagamento',r=>esc(FPL[r.forma_pagamento]||'—')]]:[])];
   const rd=(rows,open)=>{const f={};rows.forEach(r=>(f[r.fornecedor]=f[r.fornecedor]||[]).push(r));
     return Object.entries(f).sort((x,y)=>x[0].localeCompare(y[0])).map(([n,l])=>`<details${open?' open':''}><summary>${esc(n)} · ${l.length} pedido(s)${A?' · '+R(l.reduce((s,x)=>s+x.total,0)):''} · ${l.reduce((s,x)=>s+x.qc-x.qr,0)} un. pendentes</summary>${T(c,l)}</details>`).join('')||'<p class="m">Nenhuma compra encontrada.</p>'};
-  main('<div id="pn"></div>'+(A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" placeholder="Fornecedor ou fábrica"><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><select id="b5"><option value="">Forma de pagamento da compra</option>${opFP()}</select><input id="b6" placeholder="Detalhes do pagamento (parcelas, vencimentos, nº do cheque)">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+(A?selFP():'')+box(c,CMP,r=>[r.fornecedor,r.documento,r.data_compra,FPL[r.forma_pagamento],r.itens.map(i=>i.nome+' '+i.sku).join(' ')].join(' '),'Buscar por fornecedor, pedido de compra ou produto',rd));
+  main('<div id="pn"></div>'+(A?`<details><summary>+ Registrar compra em trânsito</summary><div class="f"><input id="b1" list="dlf" placeholder="Fornecedor ou fábrica"><datalist id="dlf">${[...new Set(CMP.map(c=>c.fornecedor))].map(f=>`<option value="${esc(f)}">`).join('')}</datalist><input id="b2" placeholder="Nº do pedido de compra ou nota"><input id="b3" type="date" value="${new Date().toISOString().slice(0,10)}"><select id="b5"><option value="">Forma de pagamento da compra</option>${opFP()}</select><input id="b6" placeholder="Detalhes do pagamento (parcelas, vencimentos, nº do cheque)">${pick('b4',1)}<button onclick="novaCompra()">Registrar compra</button></div></details>`:'')+(A?selFP():'')+box(c,CMP,r=>[r.fornecedor,r.documento,r.data_compra,FPL[r.forma_pagamento],r.itens.map(i=>i.nome+' '+i.sku).join(' ')].join(' '),'Buscar por fornecedor, pedido de compra ou produto',rd));
+},
+async fin(){
+  const [cp,ci,pc,pg,cd]=await Promise.all([
+    allRows(()=>sb.from('compras').select('id,fornecedor,documento,data_compra,status').order('id')),
+    allRows(()=>sb.from('compra_itens').select('compra_id,qtd_comprada,custo_aquisicao').order('id')),
+    allRows(()=>sb.from('parcelas_compra').select('*').order('id')),
+    allRows(()=>sb.from('pagamentos_fornecedor').select('*').order('id',{ascending:false})),
+    allRows(()=>sb.from('fornecedor_condicoes').select('*').order('fornecedor'))]);
+  const hj=hojeStr(),d7=(()=>{const d=new Date();d.setDate(d.getDate()+7);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})();
+  const ct={},cm={};ci.forEach(i=>ct[i.compra_id]=(ct[i.compra_id]||0)+i.qtd_comprada*i.custo_aquisicao);cp.forEach(c=>cm[c.id]=c);
+  const nm=new Set();cp.filter(c=>c.status!='cancelada').forEach(c=>nm.add(c.fornecedor));pg.forEach(x=>nm.add(x.fornecedor));cd.forEach(x=>nm.add(x.fornecedor));
+  FIN=[...nm].sort((a,b)=>a.localeCompare(b)).map(n=>{
+    const cs=cp.filter(c=>c.fornecedor==n&&c.status!='cancelada'),notas=cs.reduce((t,c)=>t+(ct[c.id]||0),0);
+    const pgs=pg.filter(x=>x.fornecedor==n),pagos=pgs.filter(x=>!x.estornado).reduce((t,x)=>t+ +x.valor,0);
+    const ids=new Set(cs.map(c=>c.id)),ps=pc.filter(x=>ids.has(x.compra_id)).sort((a,b)=>a.vencimento.localeCompare(b.vencimento)||a.id-b.id);
+    let rest=pagos;const pa=ps.map(x=>{const ap=Math.min(+x.valor,rest);rest-=ap;const sd=+x.valor-ap;return{...x,doc:cm[x.compra_id].documento,ap,sd,sit:sd<=.005?'Quitada':(x.vencimento<hj?'Vencida':(ap>0?'Parcial':'A vencer'))}});
+    return{n,notas,pagos,saldo:notas-pagos,pa,pgs,c:cd.find(x=>x.fornecedor==n)||{},
+      venc:pa.filter(x=>x.vencimento<hj&&x.sd>.005).reduce((t,x)=>t+x.sd,0),
+      sem:Math.max(notas-ps.reduce((t,x)=>t+ +x.valor,0),0),semP:cs.filter(c=>!ps.some(p=>p.compra_id==c.id)).map(c=>c.id)}});
+  const tt=f=>FIN.reduce((t,x)=>t+f(x),0);
+  const dev=tt(x=>Math.max(x.saldo,0)),venc=tt(x=>x.venc),s7=tt(x=>x.pa.filter(p=>p.sd>.005&&p.vencimento>=hj&&p.vencimento<=d7).reduce((t,p)=>t+p.sd,0));
+  const pm=pg.filter(x=>!x.estornado&&x.data.startsWith(hj.slice(0,7))).reduce((t,x)=>t+ +x.valor,0);
+  const KP=(t,v,s)=>`<div class="kpi"><span>${t}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+  main(`<div id="pn"></div><div class="kpis">${KP('Devemos aos fornecedores',R(dev),'notas menos pagamentos')}${KP('Vencido',R(venc),'vencimentos não quitados')}${KP('A vencer em 7 dias',R(s7))}${KP('Pago no mês',R(pm),'inclui vendas na maquininha do fornecedor')}</div><input id="fs" placeholder="Buscar fornecedor, nota, comprovante ou pedido" autocomplete="off"><div id="fl"></div>`);
+  const draw=()=>{const t=$('#fs').value.toLowerCase().trim();
+    const L=FIN.filter(f=>!t||(f.n+' '+f.pgs.map(x=>(x.comprovante||'')+' '+(x.pedido_ref||'')).join(' ')+' '+f.pa.map(x=>x.doc).join(' ')).toLowerCase().includes(t));
+    $('#fl').innerHTML=L.map(f=>{const i=FIN.indexOf(f),c=f.c;
+      return `<details${t||f.n==FOPEN?' open':''}><summary>${esc(f.n)} · ${f.saldo>.005?'Devemos '+R(f.saldo):(f.saldo<-.005?'Crédito a favor '+R(-f.saldo):'Em dia')}${f.venc>.005?' · Vencido '+R(f.venc):''}</summary>
+        <p class="m">Notas ${R(f.notas)} · Pago ${R(f.pagos)} · Prazos: ${esc(c.prazos||'não definido')}${c.usa_maquininha?' · Maquininha do fornecedor':''}</p>
+        ${f.sem>.005?`<p class="m">Atenção: ${R(f.sem)} em notas sem vencimentos cadastrados (${f.semP.length} compra(s)).</p>`:''}
+        ${c.saldo_informado!=null?`<p>Saldo informado pelo fornecedor em ${dmy(c.saldo_informado_em)}: <b>${R(c.saldo_informado)}</b> · Diferença para o sistema: <b>${R(f.saldo-c.saldo_informado)}</b></p>`:''}
+        <p><button class="s" onclick="abrirPag(${i})">+ Pagamento</button> <button class="s" onclick="abrirCond(${i})">Condições e conferência</button>${f.semP.length&&f.c.prazos?` <button class="s" onclick="gerarV(${i})">Gerar vencimentos</button>`:''}</p>
+        <b>Vencimentos</b>${T([['Compra',r=>esc(r.doc)],['Parcela',r=>r.numero],['Vencimento',r=>dmy(r.vencimento)],['Valor',r=>R(r.valor)],['Pago',r=>R(r.ap)],['Saldo',r=>R(r.sd)],['Situação',r=>r.sit],['',r=>`<button class="s" onclick="editParc(${r.id})">Editar</button>`]],f.pa)}
+        <b>Pagamentos</b>${T([['Data',r=>dmy(r.data)],['Tipo',r=>TPG[r.tipo]],['Valor',r=>R(r.valor)],['Pedido de venda',r=>esc(r.pedido_ref||'')],['Comprovante',r=>esc(r.comprovante||'')],['Obs.',r=>esc(r.observacao||'')],['',r=>r.estornado?'Estornado':`<button class="s" onclick="estornar(${r.id})">Estornar</button>`]],f.pgs)}
+      </details>`}).join('')||'<p class="m">Nenhum fornecedor ainda. Registre uma compra em Compras.</p>'};
+  $('#fs').oninput=draw;draw();
 },
 async pedidos(){
   const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(1000));PED=d;
@@ -219,7 +255,10 @@ async function ajustar(id){const d=prompt('Quantas unidades somar? (use sinal de
 async function custo(id){const v=prompt('Novo custo (R$). Vale só para pedidos futuros:');if(v==null)return;reload(await rpc('alterar_custo',{p_produto:id,p_novo_custo:N(v)}))}
 async function novaCompra(){try{
   const it=(IT.b4||[]).map(x=>({produto_id:x.id,quantidade:x.qtd,custo:x.val}));if(!it.length)throw Error('Adicione pelo menos um produto.');if(!$('#b5').value)throw Error('Escolha a forma de pagamento.');
-  reload(await rpc('registrar_compra',{p_fornecedor:$('#b1').value,p_documento:$('#b2').value,p_data:$('#b3').value,p_previsao:null,p_itens:it,p_forma_pagamento:$('#b5').value,p_obs:$('#b6').value||null}))}catch(e){toast(e.message,1)}}
+  const fn=$('#b1').value.trim(),fpg=$('#b5').value;
+  const id=await q(sb.rpc('registrar_compra',{p_fornecedor:fn,p_documento:$('#b2').value,p_data:$('#b3').value,p_previsao:null,p_itens:it,p_forma_pagamento:fpg,p_obs:$('#b6').value||null}));
+  let ex='';try{const cd=(await q(sb.from('fornecedor_condicoes').select('prazos').eq('fornecedor',fn)))[0];if(cd&&cd.prazos&&fpg!='a_vista'){await q(sb.rpc('gerar_parcelas',{p_compra:id,p_prazos:cd.prazos}));ex=' Vencimentos gerados ('+cd.prazos+' dias).'}}catch(e){}
+  toast('Compra registrada.'+ex);go('compras')}catch(e){toast(e.message,1)}}
 async function receber(id,pend){const n=prompt(`Quantas unidades chegaram? (pendente: ${pend})`);if(n==null)return;reload(await rpc('registrar_recebimento',{p_compra_item:id,p_qtd:parseInt(n),p_chave:crypto.randomUUID(),p_documento:null,p_obs:null}))}
 async function lancar(){try{
   const it=(IT.c4||[]).map(x=>({produto_id:x.id,quantidade:x.qtd,preco_unitario:x.val,da_loja:!!x.loja}));if(!it.length)throw Error('Adicione pelo menos um produto.');
@@ -321,6 +360,24 @@ function pdfCat(){try{
 async function cancelarCompra(id){const m=prompt('Motivo do cancelamento da compra:');if(m==null)return;if(!m.trim())return toast('Informe o motivo.',1);
   if(!confirm('Cancelar o que ainda não chegou desta compra? Esta ação não pode ser desfeita.'))return;
   if(await rpc('cancelar_compra',{p_compra:id,p_motivo:m})){await go('compras');abrirCompra(id)}}
+
+let FIN=[],FOPEN='';
+const hojeStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const dmy=s=>s?s.split('-').reverse().join('/'):'';
+const TPG={maquininha:'Venda na maquininha do fornecedor',boleto:'Boleto pago',pix_transferencia:'Pix / transferência',cheque:'Cheque',outro:'Outro'};
+const fechar=`<button class="s" onclick="$('#pn').innerHTML=''">Fechar</button>`;
+function abrirPag(i){const f=FIN[i];$('#pn').innerHTML=`<div class="card"><b>Lançar pagamento - ${esc(f.n)}</b><input id="p1" type="date" value="${hojeStr()}"><input id="p2" inputmode="decimal" placeholder="Valor (R$)"><select id="p3">${Object.entries(TPG).map(([k,v])=>`<option value="${k}"${f.c.usa_maquininha&&k=='maquininha'?' selected':''}>${v}</option>`).join('')}</select><input id="p4" placeholder="Nº do pedido de venda (se foi passado na maquininha)"><input id="p5" placeholder="Comprovante (nº da autorização / NSU)"><input id="p6" placeholder="Observação"><button onclick="salvarPag(${i})">Lançar pagamento</button> ${fechar}</div>`;scrollTo(0,0)}
+async function salvarPag(i){const f=FIN[i],v=N($('#p2').value);if(!(v>0))return toast('Informe o valor.',1);
+  if(await rpc('registrar_pagamento_fornecedor',{p_fornecedor:f.n,p_data:$('#p1').value,p_valor:v,p_tipo:$('#p3').value,p_pedido_ref:$('#p4').value||null,p_comprovante:$('#p5').value||null,p_obs:$('#p6').value||null})){FOPEN=f.n;go('fin')}}
+function abrirCond(i){const f=FIN[i],c=f.c;$('#pn').innerHTML=`<div class="card"><b>Condições - ${esc(f.n)}</b><input id="k1" value="${esc(c.prazos||'')}" placeholder="Prazos em dias (ex.: 30/60/90 ou 21)"><label><input type="checkbox" id="k2"${c.usa_maquininha?' checked':''}>Recebemos pela maquininha do fornecedor</label><input id="k3" value="${esc(c.observacao||'')}" placeholder="Observações"><button onclick="salvarCond(${i})">Salvar condições</button><hr><b>Conferência com o relatório semanal</b><input id="k4" inputmode="decimal" placeholder="Valor que o fornecedor diz que devemos (R$)" value="${c.saldo_informado!=null?String(c.saldo_informado).replace('.',','):''}"><input id="k5" type="date" value="${c.saldo_informado_em||hojeStr()}"><button onclick="salvarSaldoF(${i})">Salvar conferência</button> ${fechar}</div>`;scrollTo(0,0)}
+async function salvarCond(i){const f=FIN[i];if(await rpc('definir_condicao_fornecedor',{p_fornecedor:f.n,p_prazos:$('#k1').value,p_maquininha:$('#k2').checked,p_obs:$('#k3').value||null})){FOPEN=f.n;go('fin')}}
+async function salvarSaldoF(i){const f=FIN[i],v=N($('#k4').value);if(isNaN(v))return toast('Informe o valor do relatório.',1);if(await rpc('registrar_saldo_fornecedor',{p_fornecedor:f.n,p_valor:v,p_data:$('#k5').value})){FOPEN=f.n;go('fin')}}
+function editParc(id){let p,fn;FIN.forEach(f=>f.pa.forEach(x=>{if(x.id==id){p=x;fn=f.n}}));FOPEN=fn;$('#pn').innerHTML=`<div class="card"><b>Vencimento - compra ${esc(p.doc)}, parcela ${p.numero}</b><input id="q1" type="date" value="${p.vencimento}"><input id="q2" inputmode="decimal" value="${String(p.valor).replace('.',',')}"><button onclick="salvarParc(${id})">Salvar</button> ${fechar}</div>`;scrollTo(0,0)}
+async function salvarParc(id){if(await rpc('atualizar_parcela',{p_id:id,p_vencimento:$('#q1').value,p_valor:N($('#q2').value)}))go('fin')}
+async function estornar(id){const m=prompt('Motivo do estorno deste pagamento:');if(m==null)return;if(!m.trim())return toast('Informe o motivo.',1);
+  FIN.forEach(f=>{if(f.pgs.some(x=>x.id==id))FOPEN=f.n});if(await rpc('estornar_pagamento',{p_id:id,p_motivo:m}))go('fin')}
+async function gerarV(i){const f=FIN[i],pr=prompt('Prazos em dias para gerar os vencimentos das compras sem vencimento (ex.: 30/60/90 ou 21):',f.c.prazos||'');if(!pr)return;
+  for(const id of f.semP){if(!await rpc('gerar_parcelas',{p_compra:id,p_prazos:pr}))break}FOPEN=f.n;go('fin')}
 
 start();
 </script>
