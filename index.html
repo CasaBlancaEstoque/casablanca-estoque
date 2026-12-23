@@ -61,7 +61,7 @@ const R=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}
 const N=s=>{s=String(s??'').trim();return parseFloat(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s)};
 const D=s=>new Date(s).toLocaleString('pt-BR');
 const ST={aguardando_autorizacao:'Aguardando autorização',aguardando_recebimento:'Aguardando mercadoria',aguardando_retirada:'Aguardando retirada',retirado:'Retirado',devolvido:'Devolvido',cancelado:'Cancelado',recusado:'Recusado'};
-let me,und=[],tab,A,G,F,P,M,IT={},CAT=[];
+let me,und=[],tab,A,G,GA,F,P,M,IT={},CAT=[];
 const un=id=>(und.find(u=>u.id==id)||{}).nome||'';
 const main=h=>$('#main').innerHTML=h;
 function toast(m,e){const t=$('#toast');t.textContent=m;t.className='show'+(e?' err':'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',5000)}
@@ -87,10 +87,10 @@ async function start(){
   const{data}=await sb.from('perfis').select('*').eq('id',session.user.id).maybeSingle();
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
-  A=me.papel=='admin';G=me.papel=='gestor';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['dash','Dashboard',A],['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A],['caixa','Caixa',A],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
-  $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
-  go(A?'dash':'catalogo');
+  A=me.papel=='admin';G=me.papel=='gestor';GA=me.papel=='gestor_adm';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
+  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||me.papel=='loja'],['catalogo','Catálogo',!GA],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A||GA],['caixa','Caixa',A||GA],['pedidos','Pedidos',!GA],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
+  $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
+  go(A?'dash':(GA||me.papel=='loja'?'dash2':'catalogo'));
 }
 async function sair(){await sb.auth.signOut();login()}
 async function go(t){tab=t;IT={};CAT=[];document.querySelectorAll('nav button').forEach(b=>b.className=b.id=='t_'+t?'on':'');
@@ -139,6 +139,16 @@ async dash(){
   };
   window.salvarMeta=async()=>{const mes=$('#dm').value||mes0;if(await rpc('definir_meta_mensal',{p_mes:mes+'-01',p_meta:N($('#dmeta').value)||0,p_despesas:N($('#ddesp').value)||0})){mt.splice(0,mt.length,...await q(sb.from('metas_mensais').select('*')));draw()}};
   $('#dm').oninput=draw;draw();
+},
+async dash2(){
+  const hj=hojeStr(),mes=hj.slice(0,7),[y,m]=mes.split('-').map(Number),fim=mes+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'),lj=me.papel=='loja';
+  const v=await allRows(()=>sb.from('vw_painel_vendas').select('*').gte('data',mes+'-01').lte('data',fim).order('data').order('unidade_id'));
+  const S=(a,k)=>a.reduce((t,x)=>t+(+x[k]||0),0),dia=v.filter(x=>x.data==hj),de=lj?'da sua loja':'da empresa';
+  const KP=(t,x,s)=>`<div class="kpi"><span>${t}</span><b>${x}</b>${s?`<small>${s}</small>`:''}</div>`;
+  let ab='';
+  if(lj){PED=await q(sb.from('pedidos').select('*').in('status',['aguardando_autorizacao','aguardando_recebimento','aguardando_retirada']).order('id',{ascending:false}).limit(500));
+    ab=`<div class="card"><b>Pedidos ainda não entregues</b>${T([['Nº',r=>`<button class="s" onclick="abrirPedido(${r.id})">${esc(r.numero)}</button>`],['Data',r=>dmy(r.data)],['Situação',r=>ST[r.status]],['Valor',r=>R(r.valor_final)]],PED)}</div>`}
+  main(`<div id="pn"></div><div class="kpis">${KP('Faturamento '+de+' hoje',R(S(dia,'valor')),S(dia,'pedidos')+' pedido(s)')}${KP('Faturamento '+de+' no mês',R(S(v,'valor')),S(v,'pedidos')+' pedido(s)')}</div>${ab}`)
 },
 async catalogo(){
   const d=await allRows(()=>sb.from('vw_catalogo').select('*').order('nome').order('id')),AG=A||G;
@@ -199,16 +209,16 @@ async fin(){
         <p class="m">Notas ${R(f.notas)} · Pago ${R(f.pagos)} · Prazos: ${esc(c.prazos||'não definido')}${c.usa_maquininha?' · Maquininha do fornecedor':''}</p>
         ${f.sem>.005?`<p class="m">Atenção: ${R(f.sem)} em notas sem vencimentos cadastrados (${f.semP.length} compra(s)).</p>`:''}
         ${c.saldo_informado!=null?`<p>Saldo informado pelo fornecedor em ${dmy(c.saldo_informado_em)}: <b>${R(c.saldo_informado)}</b> · Diferença para o sistema: <b>${R(f.saldo-c.saldo_informado)}</b></p>`:''}
-        <p><button class="s" onclick="abrirPag(${i})">+ Pagamento</button> <button class="s" onclick="abrirCond(${i})">Condições e conferência</button>${f.semP.length&&f.c.prazos?` <button class="s" onclick="gerarV(${i})">Gerar vencimentos</button>`:''}</p>
-        <b>Vencimentos</b>${T([['Compra',r=>esc(r.doc)],['Parcela',r=>r.numero],['Vencimento',r=>dmy(r.vencimento)],['Valor',r=>R(r.valor)],['Pago',r=>R(r.ap)],['Saldo',r=>R(r.sd)],['Situação',r=>r.sit],['',r=>`<button class="s" onclick="editParc(${r.id})">Editar</button>`]],f.pa)}
-        <b>Pagamentos</b>${T([['Data',r=>dmy(r.data)],['Tipo',r=>TPG[r.tipo]],['Valor',r=>R(r.valor)],['Pedido de venda',r=>esc(r.pedido_ref||'')],['Comprovante',r=>esc(r.comprovante||'')],['Obs.',r=>esc(r.observacao||'')],['',r=>r.estornado?'Estornado':`<button class="s" onclick="estornar(${r.id})">Estornar</button>`]],f.pgs)}
+        <p><button class="s" onclick="abrirPag(${i})">+ Pagamento</button> ${A?`<button class="s" onclick="abrirCond(${i})">Condições e conferência</button>${f.semP.length&&f.c.prazos?` <button class="s" onclick="gerarV(${i})">Gerar vencimentos</button>`:''}`:''}</p>
+        <b>Vencimentos</b>${T([['Compra',r=>esc(r.doc)],['Parcela',r=>r.numero],['Vencimento',r=>dmy(r.vencimento)],['Valor',r=>R(r.valor)],['Pago',r=>R(r.ap)],['Saldo',r=>R(r.sd)],['Situação',r=>r.sit],['',r=>A?`<button class="s" onclick="editParc(${r.id})">Editar</button>`:'']],f.pa)}
+        <b>Pagamentos</b>${T([['Data',r=>dmy(r.data)],['Tipo',r=>TPG[r.tipo]],['Loja',r=>esc(r.unidade_id?un(r.unidade_id):'')],['Valor',r=>R(r.valor)],['Pedido de venda',r=>esc(r.pedido_ref||'')],['Comprovante',r=>esc(r.comprovante||'')],['Obs.',r=>esc(r.observacao||'')],['',r=>r.estornado?'Estornado':(A?`<button class="s" onclick="estornar(${r.id})">Estornar</button>`:'')]],f.pgs)}
       </details>`}).join('')||'<p class="m">Nenhum fornecedor ainda. Registre uma compra em Compras.</p>'};
   $('#fs').oninput=draw;draw();
 },
 async caixa(){
   const [fm,tx]=await Promise.all([allRows(()=>sb.from('formas_caixa').select('*').order('ordem')),allRows(()=>sb.from('taxas_pagamento').select('*').order('id'))]);
   CX={fm,tx,fech:[],desp:[],mes:hojeStr().slice(0,7)};
-  main(`<div id="pn"></div><div class="r3"><label>Mês<input type="month" id="cm" value="${CX.mes}"></label><label>Loja<select id="cl"><option value="">Todas</option>${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select></label></div><p><button class="s" onclick="abrirFech()">+ Lançar fechamento do dia</button> <button class="s" onclick="abrirDesp()">Despesas</button> <button class="s" onclick="abrirTaxas()">Taxas e impostos</button></p><div id="cx"></div>`);
+  main(`<div id="pn"></div><div class="r3"><label>Mês<input type="month" id="cm" value="${CX.mes}"></label><label>Loja<select id="cl">${GA?'':'<option value="">Todas</option>'}${und.filter(u=>u.tipo=='loja'&&(!GA||u.id==me.unidade_id)).map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select></label></div><p><button class="s" onclick="abrirFech()">+ Lançar fechamento do dia</button> <button class="s" onclick="abrirDesp()">Despesas</button> ${A?'<button class="s" onclick="abrirTaxas()">Taxas e impostos</button>':''}</p><div id="cx"></div>`);
   $('#cm').oninput=cxLoad;$('#cl').oninput=cxDraw;cxLoad();
 },
 async pedidos(){
@@ -233,7 +243,7 @@ async hist(){
 },
 async usr(){
   const d=await q(sb.from('perfis').select('*').order('nome'));
-  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
+  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option><option value="gestor_adm">Gestor ADM (caixa e financeiro da loja)</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
 },
 async res(){
   const v=await allRows(()=>sb.from('vw_vendas_itens').select('*').order('data',{ascending:false}));
@@ -255,15 +265,18 @@ const acoes=r=>{let b='';
   if(!['retirado','devolvido','cancelado','recusado'].includes(r.status))b+=`<button class="s" onclick="cancelar(${r.id})">Cancelar</button>`;
   if(r.status=='retirado')b+=`<button class="s" onclick="devolver(${r.id})">Devolver</button>`;return b};
 async function novoP(){if(!$('#a2').value.trim()||!(N($('#a5').value)>=0))return toast('Preencha o nome e o custo do produto.',1);
-  try{const id=await q(sb.rpc('cadastrar_produto',{p_sku:$('#a1').value,p_nome:$('#a2').value,p_marca:$('#a3').value||null,p_modelo:$('#a4').value||null,p_categoria_id:null,p_descricao:null,p_custo:N($('#a5').value)}));
+  try{const args={p_sku:$('#a1').value,p_nome:$('#a2').value,p_marca:$('#a3').value||null,p_modelo:$('#a4').value||null,p_categoria_id:null,p_descricao:null,p_custo:N($('#a5').value)};let id;
+    try{id=await q(sb.rpc('cadastrar_produto',args))}catch(e){if((e.message||'').startsWith('DUPLICADO')&&confirm(e.message.slice(11)+'\n\nCadastrar mesmo assim?'))id=await q(sb.rpc('cadastrar_produto',{...args,p_forcar:true}));else throw e}
     const r=await q(sb.from('produtos').select('sku').eq('id',id).single());toast('Produto cadastrado com o código '+r.sku+'.');go(tab)}catch(e){toast(e.message,1)}}
 async function ajustar(id){const d=prompt('Quantas unidades somar? (use sinal de menos para tirar)');if(d==null)return;const m=prompt('Motivo do ajuste:');if(m==null)return;reload(await rpc('ajustar_estoque',{p_produto:id,p_delta:parseInt(d),p_motivo:m}))}
 async function custo(id){const v=prompt('Novo custo (R$). Vale só para pedidos futuros:');if(v==null)return;reload(await rpc('alterar_custo',{p_produto:id,p_novo_custo:N(v)}))}
 async function novaCompra(){try{
   const it=(IT.b4||[]).map(x=>({produto_id:x.id,quantidade:x.qtd,custo:x.val}));if(!it.length)throw Error('Adicione pelo menos um produto.');if(!$('#b5').value)throw Error('Escolha a forma de pagamento.');
   const fn=$('#b1').value.trim(),fpg=$('#b5').value;
-  const id=await q(sb.rpc('registrar_compra',{p_fornecedor:fn,p_documento:$('#b2').value,p_data:$('#b3').value,p_previsao:null,p_itens:it,p_forma_pagamento:fpg,p_obs:$('#b6').value||null}));
-  let ex='';try{const cd=(await q(sb.from('fornecedor_condicoes').select('prazos').eq('fornecedor',fn)))[0];if(cd&&cd.prazos&&fpg!='a_vista'){await q(sb.rpc('gerar_parcelas',{p_compra:id,p_prazos:cd.prazos}));ex=' Vencimentos gerados ('+cd.prazos+' dias).'}}catch(e){}
+  const args={p_fornecedor:fn,p_documento:$('#b2').value,p_data:$('#b3').value,p_previsao:null,p_itens:it,p_forma_pagamento:fpg,p_obs:$('#b6').value||null};let id;
+  try{id=await q(sb.rpc('registrar_compra',args))}catch(e){if((e.message||'').startsWith('FORNECEDOR_NOVO')&&confirm(e.message.slice(17)+'\n\nCadastrar como novo fornecedor e registrar a compra?'))id=await q(sb.rpc('registrar_compra',{...args,p_novo_fornecedor:true}));else throw e}
+  const cn=((await q(sb.from('compras').select('fornecedor').eq('id',id)))[0]||{}).fornecedor||fn;
+  let ex='';try{const cd=(await q(sb.from('fornecedor_condicoes').select('prazos').eq('fornecedor',cn)))[0];if(cd&&cd.prazos&&fpg!='a_vista'){await q(sb.rpc('gerar_parcelas',{p_compra:id,p_prazos:cd.prazos}));ex=' Vencimentos gerados ('+cd.prazos+' dias).'}}catch(e){}
   toast('Compra registrada.'+ex);go('compras')}catch(e){toast(e.message,1)}}
 async function receber(id,pend){const n=prompt(`Quantas unidades chegaram? (pendente: ${pend})`);if(n==null)return;reload(await rpc('registrar_recebimento',{p_compra_item:id,p_qtd:parseInt(n),p_chave:crypto.randomUUID(),p_documento:null,p_obs:null}))}
 async function lancar(){try{
@@ -297,21 +310,21 @@ function lista(k){setTimeout(()=>totais(k));$('#'+k+'l').innerHTML=IT[k].map((x,
 async function editar(id){const p=(await q(sb.from('produtos').select('*').eq('id',id))).pop();
   $('#pn').innerHTML=`<div class="card"><b>Editar produto ${esc(p.sku)}</b><input id="e1" value="${esc(p.nome)}" placeholder="Nome"><input id="e2" value="${esc(p.marca||'')}" placeholder="Marca"><input id="e3" value="${esc(p.modelo||'')}" placeholder="Modelo"><input id="e4" value="${esc(p.descricao||'')}" placeholder="Descrição"><button onclick="salvarP(${id},${p.categoria_id})">Salvar</button></div>`;scrollTo(0,0)}
 async function salvarP(id,cat){if(!$('#e1').value.trim())return toast('O nome não pode ficar em branco.',1);
-  reload(await rpc('atualizar_produto',{p_id:id,p_nome:$('#e1').value,p_marca:$('#e2').value||null,p_modelo:$('#e3').value||null,p_categoria_id:cat,p_descricao:$('#e4').value||null,p_ativo:true}))}
+  reload(await rpcDup('atualizar_produto',{p_id:id,p_nome:$('#e1').value,p_marca:$('#e2').value||null,p_modelo:$('#e3').value||null,p_categoria_id:cat,p_descricao:$('#e4').value||null,p_ativo:true}))}
 async function excluir(id){if(!confirm('Excluir este produto? Ele some das listas, mas o histórico fica guardado.'))return;reload(await rpc('excluir_produto',{p_produto:id}))}
 
 /* ---------- usuários ---------- */
-function tipoU(){const g=$('#u4').value=='gestor';$('#u5').style.display=g?'none':'';$('#u6').style.display=g?'':'none'}
+function tipoU(){const t=$('#u4').value;$('#u5').style.display=(t=='loja'||t=='gestor_adm')?'':'none';$('#u6').style.display=t=='gestor'?'':'none'}
 async function novoU(){try{
   const tipo=$('#u4').value,nome=$('#u1').value.trim(),em=$('#u2').value.trim(),pw=$('#u3').value;
   if(!nome||!em||pw.length<6)return toast('Preencha nome, e-mail e uma senha de pelo menos 6 caracteres.',1);
   const tmp=supabase.createClient(SU,SK,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   const{data,error}=await tmp.auth.signUp({email:em,password:pw});if(error)throw error;
   if(!data.user||(data.user.identities&&!data.user.identities.length))throw Error('Este e-mail já está cadastrado.');
-  if(await rpc('definir_perfil',{p_user:data.user.id,p_nome:nome,p_papel:tipo,p_unidade:tipo=='loja'?+$('#u5').value:null,p_ver_fisico:tipo=='gestor'&&$('#u7').checked,p_lancar:tipo=='gestor'&&$('#u8').checked,p_ativo:true}))go('usr')}catch(e){toast(e.message,1)}}
+  if(await rpc('definir_perfil',{p_user:data.user.id,p_nome:nome,p_papel:tipo,p_unidade:(tipo=='loja'||tipo=='gestor_adm')?+$('#u5').value:null,p_ver_fisico:tipo=='gestor'&&$('#u7').checked,p_lancar:tipo=='gestor'&&$('#u8').checked,p_ativo:true}))go('usr')}catch(e){toast(e.message,1)}}
 async function editU(id){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();
-  $('#pn').innerHTML=`<div class="card"><b>Editar ${esc(p.nome)}</b><input id="v1" value="${esc(p.nome)}"><select id="v2"><option value="loja"${p.papel=='loja'?' selected':''}>Loja</option><option value="gestor"${p.papel=='gestor'?' selected':''}>Gestor</option>${p.papel=='admin'?'<option value="admin" selected>Administrador</option>':''}</select><select id="v3">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}"${u.id==p.unidade_id?' selected':''}>${esc(u.nome)}</option>`).join('')}</select><label><input type="checkbox" id="v4"${p.ver_estoque_fisico?' checked':''}>Pode ver estoque físico (gestor)</label><br><label><input type="checkbox" id="v5"${p.lancar_pedidos?' checked':''}>Pode lançar pedidos (gestor)</label><button onclick="salvarU('${id}',${p.ativo})">Salvar</button></div>`;scrollTo(0,0)}
-async function salvarU(id,ativo){const t=$('#v2').value;reload(await rpc('definir_perfil',{p_user:id,p_nome:$('#v1').value,p_papel:t,p_unidade:t=='loja'?+$('#v3').value:null,p_ver_fisico:t!='loja'&&$('#v4').checked,p_lancar:t!='loja'&&$('#v5').checked,p_ativo:ativo}))}
+  $('#pn').innerHTML=`<div class="card"><b>Editar ${esc(p.nome)}</b><input id="v1" value="${esc(p.nome)}"><select id="v2"><option value="loja"${p.papel=='loja'?' selected':''}>Loja</option><option value="gestor"${p.papel=='gestor'?' selected':''}>Gestor</option><option value="gestor_adm"${p.papel=='gestor_adm'?' selected':''}>Gestor ADM</option>${p.papel=='admin'?'<option value="admin" selected>Administrador</option>':''}</select><select id="v3">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}"${u.id==p.unidade_id?' selected':''}>${esc(u.nome)}</option>`).join('')}</select><label><input type="checkbox" id="v4"${p.ver_estoque_fisico?' checked':''}>Pode ver estoque físico (gestor)</label><br><label><input type="checkbox" id="v5"${p.lancar_pedidos?' checked':''}>Pode lançar pedidos (gestor)</label><button onclick="salvarU('${id}',${p.ativo})">Salvar</button></div>`;scrollTo(0,0)}
+async function salvarU(id,ativo){const t=$('#v2').value;reload(await rpc('definir_perfil',{p_user:id,p_nome:$('#v1').value,p_papel:t,p_unidade:(t=='loja'||t=='gestor_adm')?+$('#v3').value:null,p_ver_fisico:t=='gestor'&&$('#v4').checked,p_lancar:t=='gestor'&&$('#v5').checked,p_ativo:ativo}))}
 async function ativarU(id,a){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();reload(await rpc('definir_perfil',{p_user:id,p_nome:p.nome,p_papel:p.papel,p_unidade:p.unidade_id,p_ver_fisico:p.ver_estoque_fisico,p_lancar:p.lancar_pedidos,p_ativo:a}))}
 
 async function saiuLoja(id){reload(await rpc('marcar_saida_loja',{p_pedido_item:id,p_qtd:+$('#l'+id).value}))}
@@ -396,12 +409,14 @@ function cxDraw(){const loja=$('#cl').value,fm=CX.fm,lojas=und.filter(u=>u.tipo=
   const f=CX.fech.filter(x=>!loja||x.unidade_id==loja).map(x=>({...x,...calc(x)})),dp=CX.desp.filter(d=>!d.cancelada&&(!loja||d.unidade_id==loja));
   const S=(a,k)=>a.reduce((t,x)=>t+(+x[k]||0),0),vendas=S(f,'v'),rec=S(f,'base'),fab=vendas-rec,tx=S(f,'taxa'),im=S(f,'imp'),ds=S(dp,'valor'),res=rec-tx-im-ds;
   const KP=(t,v,s,cl)=>`<div class="kpi"><span>${t}</span><b${cl?` class="${cl}"`:''}>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
-  const rows=lojas.map(u=>{const fl=f.filter(x=>x.unidade_id==u.id),o={nome:u.nome,f:{}};fl.forEach(x=>o.f[x.forma]=(o.f[x.forma]||0)+x.v);o.v=S(fl,'v');o.base=S(fl,'base');o.taxa=S(fl,'taxa');o.imp=S(fl,'imp');return o});
-  if(rows.length>1){const t={nome:'Total da empresa',f:{}};rows.forEach(r=>Object.entries(r.f).forEach(([k,v])=>t.f[k]=(t.f[k]||0)+v));['v','base','taxa','imp'].forEach(k=>t[k]=S(rows,k));rows.push(t)}
+  const rows=lojas.map(u=>{const fl=f.filter(x=>x.unidade_id==u.id),o={nome:u.nome,f:{}};fl.forEach(x=>o.f[x.forma]=(o.f[x.forma]||0)+x.v);o.v=S(fl,'v');o.base=S(fl,'base');o.taxa=S(fl,'taxa');o.imp=S(fl,'imp');o.desp=S(dp.filter(d=>d.unidade_id==u.id),'valor');return o});
+  const gen=loja?0:S(dp.filter(d=>!d.unidade_id),'valor');if(gen>.005)rows.push({nome:'Despesas gerais (sem loja)',f:{},v:0,base:0,taxa:0,imp:0,desp:gen});
+  if(rows.length>1){const t={nome:'Total da empresa',f:{}};rows.forEach(r=>Object.entries(r.f).forEach(([k,v])=>t.f[k]=(t.f[k]||0)+v));['v','base','taxa','imp','desp'].forEach(k=>t[k]=S(rows,k));rows.push(t)}
   const dm={};f.forEach(x=>{const k=x.data+'|'+x.unidade_id,o=dm[k]=dm[k]||{data:x.data,u:x.unidade_id,v:0};o.v+=x.v});
   const days=Object.values(dm).sort((a,b)=>b.data.localeCompare(a.data)||a.u-b.u);
+  if(GA){$('#cx').innerHTML=`<div class="kpis">${KP('Vendas informadas',R(vendas),'soma de todas as formas')}${KP('Despesas lançadas',R(ds))}</div><div class="card"><b>Vendas por forma de pagamento</b>${T([['Loja',r=>esc(r.nome)],...fm.map(x=>[x.nome.replace('Máquina ',''),r=>R(r.f[x.chave]||0)]),['Total',r=>`<b>${R(r.v)}</b>`]],rows)}</div><div class="card"><b>Fechamentos lançados</b>${T([['Data',r=>dmy(r.data)],['Loja',r=>esc(un(r.u))],['Total',r=>R(r.v)],['',r=>`<button class="s" onclick="abrirFech(${r.u},'${r.data}')">Editar</button>`]],days)}</div>`;return}
   $('#cx').innerHTML=`<div class="kpis">${KP('Vendas informadas',R(vendas),'soma de todas as formas')}${KP('Receita da empresa',R(rec),fab>.005?'parte da fábrica: '+R(fab):'')}${KP('Taxas das maquininhas',R(tx))}${KP('Impostos',R(im))}${KP('Despesas lançadas',R(ds))}${KP('Lucro líquido',R(res),'margem sobre a receita: '+(rec?(100*res/rec).toFixed(1):0)+'%',res<0?'neg':'')}</div>`
-    +`<div class="card"><b>Vendas por loja e forma de pagamento</b>${T([['Loja',r=>esc(r.nome)],...fm.map(x=>[x.nome.replace('Máquina ',''),r=>R(r.f[x.chave]||0)]),['Total',r=>`<b>${R(r.v)}</b>`],['Receita',r=>R(r.base)],['Taxas',r=>R(r.taxa)],['Impostos',r=>R(r.imp)],['Líquido',r=>R(r.base-r.taxa-r.imp)]],rows)}</div>`
+    +`<div class="card"><b>Vendas por loja e forma de pagamento</b>${T([['Loja',r=>esc(r.nome)],...fm.map(x=>[x.nome.replace('Máquina ',''),r=>R(r.f[x.chave]||0)]),['Total',r=>`<b>${R(r.v)}</b>`],['Receita',r=>R(r.base)],['Taxas',r=>R(r.taxa)],['Impostos',r=>R(r.imp)],['Líquido',r=>R(r.base-r.taxa-r.imp)],['Despesas',r=>R(r.desp||0)],['Resultado',r=>R(r.base-r.taxa-r.imp-(r.desp||0))]],rows)}</div>`
     +CCx('cf','Vendas por forma de pagamento')+CCx('cl','Vendas por loja')+CCx('cd','Vendas por dia')
     +`<div class="card"><b>Fechamentos lançados</b>${T([['Data',r=>dmy(r.data)],['Loja',r=>esc(un(r.u))],['Total',r=>R(r.v)],['',r=>`<button class="s" onclick="abrirFech(${r.u},'${r.data}')">Editar</button>`]],days)}</div>`;
   const ag=(a,k)=>{const g={};a.forEach(x=>{const n=k(x);g[n]=(g[n]||0)+x.v});return Object.entries(g).sort((a,b)=>b[1]-a[1])};
@@ -409,7 +424,7 @@ function cxDraw(){const loja=$('#cl').value,fm=CX.fm,lojas=und.filter(u=>u.tipo=
   const G2=ag(f,x=>un(x.unidade_id));chart('cl','bar',G2.map(e=>e[0]),[{label:'Vendas',data:G2.map(e=>e[1])}]);
   const [y,m]=CX.mes.split('-').map(Number),nd=new Date(y,m,0).getDate(),dd=Array.from({length:nd},(_,i)=>i+1);
   chart('cd','bar',dd.map(String),[{label:'Vendas',data:dd.map(n=>S(f.filter(x=>+x.data.slice(8,10)==n),'v'))}])}
-function abrirFech(u,d){const lojas=und.filter(x=>x.tipo=='loja'),loja=u||$('#cl').value||lojas[0].id,dt=d||hojeStr(),cur={};
+function abrirFech(u,d){const lojas=und.filter(x=>x.tipo=='loja'&&(!GA||x.id==me.unidade_id)),loja=u||$('#cl').value||lojas[0].id,dt=d||hojeStr(),cur={};
   CX.fech.filter(x=>x.unidade_id==loja&&x.data==dt).forEach(x=>cur[x.forma]=x.valor);
   $('#pn').innerHTML=`<div class="card"><b>Fechamento de caixa</b><select id="fl1" onchange="abrirFech(+this.value,$('#fd').value)">${lojas.map(x=>`<option value="${x.id}"${x.id==loja?' selected':''}>${esc(x.nome)}</option>`).join('')}</select><input id="fd" type="date" value="${dt}" onchange="abrirFech(+$('#fl1').value,this.value)"><textarea id="fw" rows="4" placeholder="Cole aqui a mensagem do WhatsApp da loja (opcional): os valores são preenchidos sozinhos" oninput="colarZap()"></textarea>${CX.fm.map(f=>`<label class="m">${esc(f.nome)}<input id="fv_${f.chave}" inputmode="decimal" value="${cur[f.chave]!=null?String(cur[f.chave]).replace('.',','):''}"></label>`).join('')}<button onclick="salvarFech()">Salvar fechamento</button> ${fechar}</div>`;scrollTo(0,0)}
 function colarZap(){const lines=$('#fw').value.split('\n');
@@ -422,8 +437,10 @@ function colarZap(){const lines=$('#fw').value.split('\n');
 async function salvarFech(){const v={};CX.fm.forEach(f=>{const x=$('#fv_'+f.chave).value.trim();if(x!=='')v[f.chave]=N(x)});
   if(!Object.keys(v).length)return toast('Preencha pelo menos um valor.',1);if(Object.values(v).some(n=>isNaN(n)))return toast('Há um valor inválido.',1);
   if(await rpc('salvar_fechamento',{p_unidade:+$('#fl1').value,p_data:$('#fd').value,p_valores:v})){$('#pn').innerHTML='';cxLoad()}}
-function abrirDesp(){$('#pn').innerHTML=`<div class="card"><b>Despesas de ${CX.mes.split('-').reverse().join('/')}</b><input id="dd" type="date" value="${hojeStr()}"><input id="ds" placeholder="Descrição (ex.: aluguel, salários, frete)"><input id="dc" placeholder="Categoria (opcional)"><select id="dl"><option value="">Geral da empresa</option>${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><input id="dv" inputmode="decimal" placeholder="Valor (R$)"><button onclick="salvarDesp()">Lançar despesa</button>`
-  +T([['Data',r=>dmy(r.data)],['Descrição',r=>esc(r.descricao)],['Categoria',r=>esc(r.categoria||'')],['Loja',r=>esc(r.unidade_id?un(r.unidade_id):'Geral')],['Valor',r=>R(r.valor)],['',r=>r.cancelada?'Cancelada':`<button class="s" onclick="cancDesp(${r.id})">Cancelar</button>`]],CX.desp)+` ${fechar}</div>`;scrollTo(0,0)}
+function abrirDesp(){const sel=$('#cl').value,lojas=und.filter(u=>u.tipo=='loja'&&(!GA||u.id==me.unidade_id)),tot={};
+  CX.desp.filter(d=>!d.cancelada).forEach(d=>{const k=d.unidade_id?un(d.unidade_id):'Geral';tot[k]=(tot[k]||0)+ +d.valor});
+  $('#pn').innerHTML=`<div class="card"><b>Despesas de ${CX.mes.split('-').reverse().join('/')}</b><p class="m">${Object.entries(tot).map(([k,v])=>esc(k)+': '+R(v)).join(' · ')||'Nenhuma despesa lançada.'}</p><input id="dd" type="date" value="${hojeStr()}"><input id="ds" placeholder="Descrição (ex.: aluguel, salários, frete)"><input id="dc" placeholder="Categoria (opcional)"><select id="dl">${GA?'':'<option value="">Geral da empresa</option>'}${lojas.map(u=>`<option value="${u.id}"${u.id==(sel||(GA?me.unidade_id:''))?' selected':''}>${esc(u.nome)}</option>`).join('')}</select><input id="dv" inputmode="decimal" placeholder="Valor (R$)"><button onclick="salvarDesp()">Lançar despesa</button>`
+  +T([['Data',r=>dmy(r.data)],['Descrição',r=>esc(r.descricao)],['Categoria',r=>esc(r.categoria||'')],['Loja',r=>esc(r.unidade_id?un(r.unidade_id):'Geral')],['Valor',r=>R(r.valor)],['',r=>r.cancelada?'Cancelada':`<button class="s" onclick="cancDesp(${r.id})">Cancelar</button>`]],CX.desp.filter(d=>!sel||d.unidade_id==sel))+` ${fechar}</div>`;scrollTo(0,0)}
 async function salvarDesp(){const v=N($('#dv').value);if(!(v>0))return toast('Informe o valor.',1);
   if(await rpc('lancar_despesa_caixa',{p_data:$('#dd').value,p_desc:$('#ds').value,p_cat:$('#dc').value||null,p_unidade:$('#dl').value?+$('#dl').value:null,p_valor:v})){await cxLoad();abrirDesp()}}
 async function cancDesp(id){const m=prompt('Motivo do cancelamento da despesa:');if(m==null)return;if(!m.trim())return toast('Informe o motivo.',1);if(await rpc('cancelar_despesa_caixa',{p_id:id,p_motivo:m})){await cxLoad();abrirDesp()}}
@@ -432,6 +449,8 @@ function abrirTaxas(){const hj=hojeStr();$('#pn').innerHTML=`<div class="card"><
 async function salvarTaxas(){const rg={};let bad=false;CX.fm.forEach(f=>{const t=N($('#tt_'+f.chave).value),i=N($('#ti_'+f.chave).value),b=N($('#tb_'+f.chave).value);if([t,i,b].some(isNaN))bad=true;rg[f.chave]={taxa:t,imposto:i,base:b}});
   if(bad)return toast('Há um percentual inválido.',1);
   if(await rpc('definir_taxas',{p_vigencia:$('#tv').value,p_regras:rg})){CX.tx=await allRows(()=>sb.from('taxas_pagamento').select('*').order('id'));cxDraw()}}
+
+async function rpcDup(n,a){try{await q(sb.rpc(n,a));toast('Feito.');return true}catch(e){if((e.message||'').startsWith('DUPLICADO')&&confirm(e.message.slice(11)+'\n\nSalvar mesmo assim?'))return rpc(n,{...a,p_forcar:true});toast(e.message,1);return false}}
 
 start();
 </script>
