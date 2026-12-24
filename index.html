@@ -88,7 +88,7 @@ async function start(){
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
   A=me.papel=='admin';G=me.papel=='gestor';GA=me.papel=='gestor_adm';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||me.papel=='loja'],['catalogo','Catálogo',!GA],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A||GA],['caixa','Caixa',A||GA],['pedidos','Pedidos',!GA],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
+  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||me.papel=='loja'],['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A],['caixa','Caixa',A||GA],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
   $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
   go(A?'dash':(GA||me.papel=='loja'?'dash2':'catalogo'));
 }
@@ -143,12 +143,14 @@ async dash(){
 async dash2(){
   const hj=hojeStr(),mes=hj.slice(0,7),[y,m]=mes.split('-').map(Number),fim=mes+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'),lj=me.papel=='loja';
   const v=await allRows(()=>sb.from('vw_painel_vendas').select('*').gte('data',mes+'-01').lte('data',fim).order('data').order('unidade_id'));
+  PED=await q(sb.from('pedidos').select('*').in('status',['aguardando_autorizacao','aguardando_recebimento','aguardando_retirada']).order('id').limit(500));
   const S=(a,k)=>a.reduce((t,x)=>t+(+x[k]||0),0),dia=v.filter(x=>x.data==hj),de=lj?'da sua loja':'da empresa';
-  const KP=(t,x,s)=>`<div class="kpi"><span>${t}</span><b>${x}</b>${s?`<small>${s}</small>`:''}</div>`;
-  let ab='';
-  if(lj){PED=await q(sb.from('pedidos').select('*').in('status',['aguardando_autorizacao','aguardando_recebimento','aguardando_retirada']).order('id',{ascending:false}).limit(500));
-    ab=`<div class="card"><b>Pedidos ainda não entregues</b>${T([['Nº',r=>`<button class="s" onclick="abrirPedido(${r.id})">${esc(r.numero)}</button>`],['Data',r=>dmy(r.data)],['Situação',r=>ST[r.status]],['Valor',r=>R(r.valor_final)]],PED)}</div>`}
-  main(`<div id="pn"></div><div class="kpis">${KP('Faturamento '+de+' hoje',R(S(dia,'valor')),S(dia,'pedidos')+' pedido(s)')}${KP('Faturamento '+de+' no mês',R(S(v,'valor')),S(v,'pedidos')+' pedido(s)')}</div>${ab}`)
+  const KP=(t,x,s)=>`<div class="kpi"><span>${t}</span><b>${x}</b>${s?`<small>${s}</small>`:''}</div>`,cn=st=>PED.filter(x=>x.status==st).length;
+  const col=[['Nº',r=>`<button class="s" onclick="abrirPedido(${r.id})">${esc(r.numero)}</button>`],['Data',r=>dmy(r.data)],['Dias',r=>Math.max(0,Math.round((new Date(hj)-new Date(r.data))/864e5))],['Situação',r=>ST[r.status]],['Valor',r=>R(r.valor_final)]];
+  const dr=()=>{const st=$('#ds').value;$('#pl').innerHTML=T(col,PED.filter(r=>!st||r.status==st))};
+  main(`<div id="pn"></div><div class="kpis">${KP('Faturamento '+de+' hoje',R(S(dia,'valor')),S(dia,'pedidos')+' pedido(s)')}${KP('Faturamento '+de+' no mês',R(S(v,'valor')),S(v,'pedidos')+' pedido(s)')}${KP('Pedidos pendentes da sua loja',PED.length,cn('aguardando_retirada')+' aguardando retirada (expedição) · '+cn('aguardando_recebimento')+' aguardando mercadoria · '+cn('aguardando_autorizacao')+' aguardando autorização')}</div>`
+    +`<div class="card"><b>Pedidos pendentes da sua loja</b><select id="ds"><option value="">Todas as situações</option><option value="aguardando_retirada">Aguardando retirada (expedição)</option><option value="aguardando_recebimento">Aguardando mercadoria</option><option value="aguardando_autorizacao">Aguardando autorização</option></select><div id="pl"></div></div>`);
+  $('#ds').oninput=dr;dr();
 },
 async catalogo(){
   const d=await allRows(()=>sb.from('vw_catalogo').select('*').order('nome').order('id')),AG=A||G;
