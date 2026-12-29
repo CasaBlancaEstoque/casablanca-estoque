@@ -61,7 +61,7 @@ const R=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}
 const N=s=>{s=String(s??'').trim();return parseFloat(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s)};
 const D=s=>new Date(s).toLocaleString('pt-BR');
 const ST={aguardando_autorizacao:'Aguardando autorização',aguardando_recebimento:'Aguardando mercadoria',aguardando_retirada:'Aguardando retirada',retirado:'Retirado',devolvido:'Devolvido',cancelado:'Cancelado',recusado:'Recusado'};
-let me,und=[],tab,A,G,GA,SV,F,P,M,IT={},CAT=[];
+let me,und=[],tab,A,G,GA,SV,ES,F,P,M,IT={},CAT=[];
 const un=id=>(und.find(u=>u.id==id)||{}).nome||'';
 const main=h=>$('#main').innerHTML=h;
 function toast(m,e){const t=$('#toast');t.textContent=m;t.className='show'+(e?' err':'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',5000)}
@@ -87,10 +87,10 @@ async function start(){
   const{data}=await sb.from('perfis').select('*').eq('id',session.user.id).maybeSingle();
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
-  A=me.papel=='admin';G=me.papel=='gestor';GA=me.papel=='gestor_adm';SV=me.papel=='supervisor';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||SV||me.papel=='loja'],['catalogo','Catálogo',1],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A||SV],['caixa','Caixa',A||GA||SV],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
-  $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
-  go(A?'dash':(GA||SV||me.papel=='loja'?'dash2':'catalogo'));
+  A=me.papel=='admin';G=me.papel=='gestor';GA=me.papel=='gestor_adm';SV=me.papel=='supervisor';ES=me.papel=='estoquista';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
+  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||SV||me.papel=='loja'],['dashE','Dashboard',ES],['catalogo','Catálogo',!ES],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A||SV],['caixa','Caixa',A||GA||SV],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
+  $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',estoquista:'Estoquista',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
+  go(A?'dash':(ES?'dashE':(GA||SV||me.papel=='loja'?'dash2':'catalogo')));
 }
 async function sair(){await sb.auth.signOut();login()}
 async function go(t){tab=t;IT={};CAT=[];document.querySelectorAll('nav button').forEach(b=>b.className=b.id=='t_'+t?'on':'');
@@ -156,6 +156,15 @@ async dash2(){
   main(`<div id="pn"></div><div class="kpis">${KP('Faturamento '+de+' hoje',R(S(dia,'valor')),S(dia,'pedidos')+' pedido(s)')}${KP('Faturamento '+de+' no mês',R(S(v,'valor')),S(v,'pedidos')+' pedido(s)')}${KP('Pedidos pendentes '+pl,PED.length,cn('aguardando_retirada')+' aguardando retirada (expedição) · '+cn('aguardando_recebimento')+' aguardando mercadoria · '+cn('aguardando_autorizacao')+' aguardando autorização')}</div>${por}`
     +`<div class="card"><b>Pedidos pendentes ${pl}</b>${SV?`<select id="dl2"><option value="">Todas as lojas</option>${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select>`:''}<select id="ds"><option value="">Todas as situações</option><option value="aguardando_retirada">Aguardando retirada (expedição)</option><option value="aguardando_recebimento">Aguardando mercadoria</option><option value="aguardando_autorizacao">Aguardando autorização</option></select><div id="pl"></div></div>`);
   $('#ds').oninput=dr;if(SV)$('#dl2').oninput=dr;dr();
+},
+async dashE(){
+  const hj=hojeStr(),d=await allRows(()=>sb.from('vw_pedidos_estoquista').select('*').eq('status','aguardando_retirada').order('id'));
+  PEDE=d;const it=d.length?await allRows(()=>sb.from('vw_itens_estoquista').select('pedido_id,quantidade,qtd_loja').in('pedido_id',d.map(x=>x.id)).order('id')):[],u2={};
+  it.forEach(i=>u2[i.pedido_id]=(u2[i.pedido_id]||0)+i.quantidade-(i.qtd_loja||0));
+  const col=[['Nº',r=>`<button class="s" onclick="abrirPedidoE(${r.id})">${esc(r.numero)}</button>`],['Loja',r=>esc(r.unidade)],['Data',r=>dmy(r.data)],['Dias',r=>Math.max(0,Math.round((new Date(hj)-new Date(r.data))/864e5))],['Unidades',r=>u2[r.id]||0]];
+  const dr=()=>{const lo=$('#dl3').value;$('#pl').innerHTML=T(col,d.filter(r=>!lo||r.unidade_id==lo))};
+  main(`<div id="pn"></div><div class="kpis"><div class="kpi"><span>Pedidos pendentes de expedição</span><b>${d.length}</b><small>aguardando retirada</small></div><div class="kpi"><span>Unidades a separar</span><b>${Object.values(u2).reduce((t,x)=>t+x,0)}</b></div></div><div class="card"><b>Pedidos pendentes de expedição</b><select id="dl3"><option value="">Todas as lojas</option>${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="pl"></div></div>`);
+  $('#dl3').oninput=dr;dr();
 },
 async catalogo(){
   const d=await allRows(()=>sb.from('vw_catalogo').select('*').order('nome').order('id')),AG=A||G;
@@ -226,6 +235,7 @@ async caixa(){
   $('#cm').oninput=cxLoad;$('#cl').oninput=cxDraw;cxLoad();
 },
 async pedidos(){
+  if(ES)return pedidosE();
   const d=await q(sb.from('pedidos').select('*').order('id',{ascending:false}).limit(1000));PED=d;
   const c=[['Nº',r=>`<button class="s" onclick="abrirPedido(${r.id})">${esc(r.numero)}</button>`],['Loja',r=>esc(un(r.unidade_id))],['Data',r=>r.data.split('-').reverse().join('/')],['Situação',r=>ST[r.status]],['Valor final',r=>R(r.valor_final)]];
   if(A)c.push(['',r=>acoes(r)]);
@@ -247,7 +257,7 @@ async hist(){
 },
 async usr(){
   const d=await q(sb.from('perfis').select('*').order('nome'));
-  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option><option value="gestor_adm">Gestor ADM (caixa da loja)</option><option value="supervisor">Supervisor (consulta todas as lojas)</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
+  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option><option value="gestor_adm">Gestor ADM (caixa da loja)</option><option value="supervisor">Supervisor (consulta todas as lojas)</option><option value="estoquista">Estoquista (só pedidos, sem valores)</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',estoquista:'Estoquista',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
 },
 async res(){
   const v=await allRows(()=>sb.from('vw_vendas_itens').select('*').order('data',{ascending:false}));
@@ -327,7 +337,7 @@ async function novoU(){try{
   if(!data.user||(data.user.identities&&!data.user.identities.length))throw Error('Este e-mail já está cadastrado.');
   if(await rpc('definir_perfil',{p_user:data.user.id,p_nome:nome,p_papel:tipo,p_unidade:(tipo=='loja'||tipo=='gestor_adm')?+$('#u5').value:null,p_ver_fisico:tipo=='gestor'&&$('#u7').checked,p_lancar:tipo=='gestor'&&$('#u8').checked,p_ativo:true}))go('usr')}catch(e){toast(e.message,1)}}
 async function editU(id){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();
-  $('#pn').innerHTML=`<div class="card"><b>Editar ${esc(p.nome)}</b><input id="v1" value="${esc(p.nome)}"><select id="v2"><option value="loja"${p.papel=='loja'?' selected':''}>Loja</option><option value="gestor"${p.papel=='gestor'?' selected':''}>Gestor</option><option value="gestor_adm"${p.papel=='gestor_adm'?' selected':''}>Gestor ADM</option><option value="supervisor"${p.papel=='supervisor'?' selected':''}>Supervisor</option>${p.papel=='admin'?'<option value="admin" selected>Administrador</option>':''}</select><select id="v3">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}"${u.id==p.unidade_id?' selected':''}>${esc(u.nome)}</option>`).join('')}</select><label><input type="checkbox" id="v4"${p.ver_estoque_fisico?' checked':''}>Pode ver estoque físico (gestor)</label><br><label><input type="checkbox" id="v5"${p.lancar_pedidos?' checked':''}>Pode lançar pedidos (gestor)</label><button onclick="salvarU('${id}',${p.ativo})">Salvar</button></div>`;scrollTo(0,0)}
+  $('#pn').innerHTML=`<div class="card"><b>Editar ${esc(p.nome)}</b><input id="v1" value="${esc(p.nome)}"><select id="v2"><option value="loja"${p.papel=='loja'?' selected':''}>Loja</option><option value="gestor"${p.papel=='gestor'?' selected':''}>Gestor</option><option value="gestor_adm"${p.papel=='gestor_adm'?' selected':''}>Gestor ADM</option><option value="supervisor"${p.papel=='supervisor'?' selected':''}>Supervisor</option><option value="estoquista"${p.papel=='estoquista'?' selected':''}>Estoquista</option>${p.papel=='admin'?'<option value="admin" selected>Administrador</option>':''}</select><select id="v3">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}"${u.id==p.unidade_id?' selected':''}>${esc(u.nome)}</option>`).join('')}</select><label><input type="checkbox" id="v4"${p.ver_estoque_fisico?' checked':''}>Pode ver estoque físico (gestor)</label><br><label><input type="checkbox" id="v5"${p.lancar_pedidos?' checked':''}>Pode lançar pedidos (gestor)</label><button onclick="salvarU('${id}',${p.ativo})">Salvar</button></div>`;scrollTo(0,0)}
 async function salvarU(id,ativo){const t=$('#v2').value;reload(await rpc('definir_perfil',{p_user:id,p_nome:$('#v1').value,p_papel:t,p_unidade:(t=='loja'||t=='gestor_adm')?+$('#v3').value:null,p_ver_fisico:t=='gestor'&&$('#v4').checked,p_lancar:t=='gestor'&&$('#v5').checked,p_ativo:ativo}))}
 async function ativarU(id,a){const p=(await q(sb.from('perfis').select('*').eq('id',id))).pop();reload(await rpc('definir_perfil',{p_user:id,p_nome:p.nome,p_papel:p.papel,p_unidade:p.unidade_id,p_ver_fisico:p.ver_estoque_fisico,p_lancar:p.lancar_pedidos,p_ativo:a}))}
 
@@ -478,6 +488,20 @@ async function salvarTaxas(){const rg={};let bad=false;CX.fm.forEach(f=>{const t
   if(await rpc('definir_taxas',{p_vigencia:$('#tv').value,p_regras:rg})){CX.tx=await allRows(()=>sb.from('taxas_pagamento').select('*').order('id'));cxDraw()}}
 
 async function rpcDup(n,a){try{await q(sb.rpc(n,a));toast('Feito.');return true}catch(e){if((e.message||'').startsWith('DUPLICADO')&&confirm(e.message.slice(11)+'\n\nSalvar mesmo assim?'))return rpc(n,{...a,p_forcar:true});toast(e.message,1);return false}}
+
+let PEDE=[];
+const sitIt=i=>[i.qtd_reservada&&i.qtd_reservada+' reservado(s)',i.qtd_pendente&&i.qtd_pendente+' aguardando autorização',i.qtd_comprometida&&i.qtd_comprometida+' aguardando mercadoria',i.qtd_retirada&&i.qtd_retirada+' retirado(s)',i.qtd_loja&&i.qtd_loja+' saiu da loja',i.qtd_devolvida&&i.qtd_devolvida+' devolvido(s)'].filter(Boolean).join(' · ')||'-';
+async function pedidosE(){
+  PEDE=await allRows(()=>sb.from('vw_pedidos_estoquista').select('*').order('id',{ascending:false}));
+  const col=[['Nº',r=>`<button class="s" onclick="abrirPedidoE(${r.id})">${esc(r.numero)}</button>`],['Loja',r=>esc(r.unidade)],['Data',r=>dmy(r.data)],['Situação',r=>ST[r.status]]];
+  main(`<div id="pn"></div><input id="es" placeholder="Buscar por número do pedido" autocomplete="off"><select id="el"><option value="">Todas as lojas</option>${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><select id="et"><option value="">Todas as situações</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><div id="ep"></div>`);
+  const dr=()=>{const t=$('#es').value.toLowerCase().trim(),lo=$('#el').value,st=$('#et').value,l=PEDE.filter(r=>(!t||String(r.numero).toLowerCase().includes(t))&&(!lo||r.unidade_id==lo)&&(!st||r.status==st));
+    $('#ep').innerHTML=(l.length>300?'<p class="m">Mostrando os 300 mais recentes. Use os filtros para refinar.</p>':'')+T(col,l.slice(0,300))};
+  $('#es').oninput=dr;$('#el').oninput=dr;$('#et').oninput=dr;dr()}
+async function abrirPedidoE(id){try{const p=PEDE.find(x=>x.id==id);if(!p)return;
+  const it=await q(sb.from('vw_itens_estoquista').select('*').eq('pedido_id',id).order('id'));
+  $('#pn').innerHTML=`<div class="card"><b>Pedido ${esc(p.numero)}</b> · ${esc(p.unidade)}<br><span class="m">${dmy(p.data)} · ${ST[p.status]}${p.freteiro?' · Freteiro: '+esc(p.freteiro):''}</span>${p.observacoes?`<br><span class="m">Obs.: ${esc(p.observacoes)}</span>`:''}`
+    +T([['Produto',r=>esc([r.nome,r.modelo,r.marca].filter(Boolean).join(' · '))+'<br><span class="m">'+esc(r.sku)+'</span>'],['Qtd',r=>r.quantidade],['A retirar',r=>r.quantidade-(r.qtd_loja||0)],['Situação',r=>sitIt(r)]],it)+`<p>${fechar}</p></div>`;scrollTo(0,0)}catch(e){toast(e.message,1)}}
 
 start();
 </script>
