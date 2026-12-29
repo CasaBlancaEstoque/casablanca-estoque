@@ -88,7 +88,7 @@ async function start(){
   if(!data||!data.ativo){await sb.auth.signOut();login();return toast('Seu usuário ainda não tem perfil ativo. Fale com o administrador.',1)}
   me=data;und=await q(sb.from('unidades').select('*').order('id'));
   A=me.papel=='admin';G=me.papel=='gestor';GA=me.papel=='gestor_adm';SV=me.papel=='supervisor';ES=me.papel=='estoquista';F=A||(G&&me.ver_estoque_fisico);P=A||(G&&me.lancar_pedidos);
-  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||SV||me.papel=='loja'],['dashE','Dashboard',ES],['catalogo','Catálogo',!ES],['estoque','Estoque',F],['compras','Compras',A||G],['fin','Financeiro',A||SV],['caixa','Caixa',A||GA||SV],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
+  M=[['dash','Dashboard',A],['dash2','Dashboard',GA||SV||me.papel=='loja'],['dashE','Dashboard',ES],['catalogo','Catálogo',!ES],['estoque','Estoque',F||ES],['compras','Compras',A||G],['fin','Financeiro',A||SV],['caixa','Caixa',A||GA||SV],['pedidos','Pedidos',1],['exp','Expedição',A||G],['hist','Histórico',A||G],['res','Resultado',A],['usr','Usuários',A]].filter(x=>x[2]);
   $('#app').innerHTML=`<header><b>Casa Blanca</b><span>${esc(me.nome)} · ${{admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',estoquista:'Estoquista',loja:'Loja'}[me.papel]}</span><button class="s" onclick="sair()">Sair</button></header><nav>${M.map(m=>`<button id="t_${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('')}</nav><main id="main"></main>`;
   go(A?'dash':(ES?'dashE':(GA||SV||me.papel=='loja'?'dash2':'catalogo')));
 }
@@ -180,6 +180,7 @@ async catalogo(){
   draw();$('#bf').oninput=draw;if(AG)$('#bfo').oninput=draw;
 },
 async estoque(){
+  if(ES)return estoqueE();
   const d=A?await q(sb.from('produtos').select('*').eq('ativo',true).order('nome')):await q(sb.from('vw_estoque').select('*').order('nome'));
   const c=[['Código',r=>esc(r.sku)],['Produto',r=>esc(r.nome)],['Físico',r=>r.qtd_fisica],['Disp.',r=>r.qtd_disponivel],['Reserv.',r=>r.qtd_reservada],['Avariado',r=>r.qtd_avariada||0],['Comprom.',r=>r.qtd_comprometida],['Trânsito',r=>r.qtd_transito],['Saldo futuro',r=>r.qtd_transito-r.qtd_comprometida]];
   if(A)c.push(['Custo',r=>R(r.custo_atual)],['Preço cheio',r=>R(r.preco_cheio)],['',r=>`<button class="s" onclick="ajustar(${r.id})">Ajustar</button> <button class="s" onclick="custo(${r.id})">Custo</button> <button class="s" onclick="editar(${r.id})">Editar</button> <button class="s" onclick="excluir(${r.id})">Excluir</button> <button class="s" onclick="avaria(${r.id})">Avaria</button>${r.qtd_avariada>0?` <button class="s" onclick="resolverAv(${r.id})">Resolver avaria</button>`:''}`]);
@@ -257,7 +258,7 @@ async hist(){
 },
 async usr(){
   const d=await q(sb.from('perfis').select('*').order('nome'));
-  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option><option value="gestor_adm">Gestor ADM (caixa da loja)</option><option value="supervisor">Supervisor (consulta todas as lojas)</option><option value="estoquista">Estoquista (só pedidos, sem valores)</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',estoquista:'Estoquista',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
+  main(`<div id="pn"></div><details><summary>+ Novo usuário</summary><div class="f"><input id="u1" placeholder="Nome (ex.: Loja Juazeiro - Maria)"><input id="u2" type="email" placeholder="E-mail de acesso"><input id="u3" type="password" placeholder="Senha (mínimo 6 caracteres)"><select id="u4" onchange="tipoU()"><option value="loja">Loja (só consulta o catálogo)</option><option value="gestor">Gestor de estoque</option><option value="gestor_adm">Gestor ADM (caixa da loja)</option><option value="supervisor">Supervisor (consulta todas as lojas)</option><option value="estoquista">Estoquista (estoque e pedidos, só consulta)</option></select><select id="u5">${und.filter(u=>u.tipo=='loja').map(u=>`<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select><div id="u6" style="display:none"><label><input type="checkbox" id="u7">Pode ver estoque físico</label><br><label><input type="checkbox" id="u8">Pode lançar pedidos</label></div><button onclick="novoU()">Criar usuário</button></div></details>`+T([['Nome',r=>esc(r.nome)],['Tipo',r=>({admin:'Administrador',gestor:'Gestor',gestor_adm:'Gestor ADM',supervisor:'Supervisor',estoquista:'Estoquista',loja:'Loja'})[r.papel]],['Loja',r=>esc(un(r.unidade_id))],['Estoque físico',r=>r.ver_estoque_fisico?'sim':'não'],['Lança pedidos',r=>r.lancar_pedidos?'sim':'não'],['Situação',r=>r.ativo?'Ativo':'Desativado'],['',r=>`<button class="s" onclick="editU('${r.id}')">Editar</button> <button class="s" onclick="ativarU('${r.id}',${!r.ativo})">${r.ativo?'Desativar':'Ativar'}</button>`]],d));
 },
 async res(){
   const v=await allRows(()=>sb.from('vw_vendas_itens').select('*').order('data',{ascending:false}));
@@ -490,6 +491,12 @@ async function salvarTaxas(){const rg={};let bad=false;CX.fm.forEach(f=>{const t
 async function rpcDup(n,a){try{await q(sb.rpc(n,a));toast('Feito.');return true}catch(e){if((e.message||'').startsWith('DUPLICADO')&&confirm(e.message.slice(11)+'\n\nSalvar mesmo assim?'))return rpc(n,{...a,p_forcar:true});toast(e.message,1);return false}}
 
 let PEDE=[];
+async function estoqueE(){
+  const d=await allRows(()=>sb.from('vw_estoque_estoquista').select('*').order('nome').order('id'));
+  const col=[['Código',r=>esc(r.sku)],['Produto',r=>esc([r.nome,r.modelo,r.marca].filter(Boolean).join(' · '))],['Físico',r=>r.qtd_fisica],['Disponível',r=>`<b>${r.qtd_disponivel}</b>`]];
+  main(`<input id="xe" placeholder="Buscar por nome ou código" autocomplete="off"><div id="xl"></div>`);
+  const dr=()=>{const t=$('#xe').value.toLowerCase().trim();$('#xl').innerHTML=T(col,d.filter(r=>!t||(r.sku+r.nome+(r.modelo||'')+(r.marca||'')).toLowerCase().includes(t)))};
+  $('#xe').oninput=dr;dr()}
 const sitIt=i=>[i.qtd_reservada&&i.qtd_reservada+' reservado(s)',i.qtd_pendente&&i.qtd_pendente+' aguardando autorização',i.qtd_comprometida&&i.qtd_comprometida+' aguardando mercadoria',i.qtd_retirada&&i.qtd_retirada+' retirado(s)',i.qtd_loja&&i.qtd_loja+' saiu da loja',i.qtd_devolvida&&i.qtd_devolvida+' devolvido(s)'].filter(Boolean).join(' · ')||'-';
 async function pedidosE(){
   PEDE=await allRows(()=>sb.from('vw_pedidos_estoquista').select('*').order('id',{ascending:false}));
